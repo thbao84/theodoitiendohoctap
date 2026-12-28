@@ -777,7 +777,7 @@
       return;
     }
 
-    if (addBtn) addBtn.hidden = false;
+    if (addBtn) addBtn.hidden = state.currentRole !== "admin";
     const allowedBlocks = getVisibleBlockIds();
     const scope = getRoleScope();
 
@@ -868,9 +868,10 @@
               ${canEditEv
                 ? `<button class="btn btn-outline btn-xs" data-upload-for="${o.id}" title="Cập nhật minh chứng">GCN</button>`
                 : ""}
-              <button class="btn btn-outline btn-xs" data-edit-officer="${o.id}" title="Sửa thông tin">Sửa</button>
               ${state.currentRole === "admin"
-                ? `<button class="btn btn-danger-outline btn-xs" data-delete-officer="${o.id}" title="Xóa">Xóa</button>`
+                ? `<button class="btn btn-outline btn-xs" data-edit-officer="${o.id}" title="Sửa thông tin">Sửa</button>
+                   <button class="btn btn-outline btn-xs" data-transfer-officer="${o.id}" title="Chuyển đơn vị / khối">Chuyển</button>
+                   <button class="btn btn-danger-outline btn-xs" data-delete-officer="${o.id}" title="Xóa">Xóa</button>`
                 : ""}
             </div>
           </td>
@@ -1152,7 +1153,28 @@
     }
   }
 
+  function openTransferModal(officerId) {
+    if (state.currentRole !== "admin") {
+      showToast("Chỉ Admin chung mới có quyền chuyển đơn vị cán bộ.", "error");
+      return;
+    }
+    const o = state.officers.find((x) => x.id === officerId);
+    if (!o) return;
+    const curBlk = BLOCK_MAP[o.blockId];
+    document.getElementById("trOfficerId").value = o.id;
+    document.getElementById("trOfficerName").textContent = o.name;
+    document.getElementById("trCurrentInfo").textContent = `Hiện tại: ${curBlk ? curBlk.name : o.blockId} — ${o.position}`;
+    document.getElementById("trTargetBlock").value = o.blockId;
+    document.getElementById("trNewPosition").value = o.position;
+    document.getElementById("trNewRole").value = o.role;
+    openModal("transferModal");
+  }
+
   function openOfficerModal(officerId = null) {
+    if (state.currentRole !== "admin") {
+      showToast("Chỉ Admin chung mới có quyền thêm hoặc chỉnh sửa danh sách cán bộ.", "error");
+      return;
+    }
     const form = document.getElementById("officerForm");
     form.reset();
     if (officerId) {
@@ -1462,9 +1484,41 @@
     // Add Officer
     document.getElementById("btnAddOfficer").addEventListener("click", () => openOfficerModal(null));
 
+    // Transfer form submit (Admin only)
+    document.getElementById("transferForm").addEventListener("submit", (e) => {
+      e.preventDefault();
+      if (state.currentRole !== "admin") {
+        showToast("Chỉ Admin chung mới có quyền chuyển đơn vị cán bộ.", "error");
+        return;
+      }
+      const id = document.getElementById("trOfficerId").value;
+      const o = state.officers.find((x) => x.id === id);
+      if (!o) return;
+      const oldBlkName = BLOCK_MAP[o.blockId] ? BLOCK_MAP[o.blockId].name : o.blockId;
+      const newBlkId = document.getElementById("trTargetBlock").value;
+      const newBlkName = BLOCK_MAP[newBlkId] ? BLOCK_MAP[newBlkId].name : newBlkId;
+      const newPos = document.getElementById("trNewPosition").value.trim() || o.position;
+      const newRole = document.getElementById("trNewRole").value || o.role;
+
+      o.blockId = newBlkId;
+      o.position = newPos;
+      o.role = newRole;
+      saveState();
+      closeModal("transferModal");
+      renderAll();
+      showToast(`Đã chuyển ${o.name} từ ${oldBlkName} sang ${newBlkName}.`, "success");
+      if (state.apiUrl) {
+        apiPost({ action: "saveOfficer", officer: o });
+      }
+    });
+
     // Officer form submit
     document.getElementById("officerForm").addEventListener("submit", (e) => {
       e.preventDefault();
+      if (state.currentRole !== "admin") {
+        showToast("Chỉ Admin chung mới có quyền thêm hoặc chỉnh sửa danh sách cán bộ.", "error");
+        return;
+      }
       const id = document.getElementById("offId").value;
       const payload = {
         name: document.getElementById("offName").value.trim(),
@@ -1726,8 +1780,18 @@
         return;
       }
 
+      const transferOffBtn = e.target.closest("[data-transfer-officer]");
+      if (transferOffBtn) {
+        openTransferModal(transferOffBtn.dataset.transferOfficer);
+        return;
+      }
+
       const delOffBtn = e.target.closest("[data-delete-officer]");
       if (delOffBtn) {
+        if (state.currentRole !== "admin") {
+          showToast("Chỉ Admin chung mới có quyền xóa cán bộ.", "error");
+          return;
+        }
         const o = state.officers.find((x) => x.id === delOffBtn.dataset.deleteOfficer);
         if (o && confirm(`Xóa cán bộ "${o.name}" khỏi danh sách?`)) {
           state.officers = state.officers.filter((x) => x.id !== o.id);

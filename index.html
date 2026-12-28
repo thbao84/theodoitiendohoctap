@@ -577,6 +577,52 @@
     </div>
   </div>
 
+  <!-- Modal: Transfer Officer Unit / Block (Admin only) -->
+  <div class="modal" id="transferModal" aria-hidden="true" role="dialog" aria-labelledby="transferModalTitle">
+    <div class="modal-backdrop" data-close-modal="transferModal"></div>
+    <div class="modal-panel" style="max-width:500px;">
+      <div class="modal-header">
+        <h3 class="modal-title" id="transferModalTitle">Chuyển đơn vị / khối công tác</h3>
+        <button class="icon-btn" data-close-modal="transferModal" aria-label="Đóng">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <form id="transferForm" class="modal-body form-grid">
+        <input type="hidden" id="trOfficerId" />
+        <div class="form-group col-span-2">
+          <div style="padding:10px 12px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;">
+            <div id="trOfficerName" style="font-weight:700;font-size:14px;color:#0f172a;"></div>
+            <div id="trCurrentInfo" style="font-size:12px;color:#64748b;margin-top:2px;"></div>
+          </div>
+        </div>
+        <div class="form-group col-span-2">
+          <label for="trTargetBlock">Chuyển đến khối (đơn vị) mới <span class="req">*</span></label>
+          <select id="trTargetBlock" required>
+            <option value="dang">Khối Đảng (Đợt 3 — Đ/c Nguyễn Mai Linh)</option>
+            <option value="hdnd">Khối HĐND (Đợt 1 — Đ/c Hoàng Đình Thắng)</option>
+            <option value="ubnd">Khối UBND (Đợt 4c — Đ/c Hoàng Đình Thắng)</option>
+            <option value="mttq">Khối UBMTTQVN (Đợt 2 — Đ/c Dư Quang Tài)</option>
+          </select>
+        </div>
+        <div class="form-group col-span-2">
+          <label for="trNewPosition">Chức vụ mới (giữ nguyên nếu không đổi)</label>
+          <input type="text" id="trNewPosition" required />
+        </div>
+        <div class="form-group col-span-2">
+          <label for="trNewRole">Vai trò</label>
+          <select id="trNewRole">
+            <option value="leader">Cán bộ lãnh đạo, quản lý</option>
+            <option value="staff">Cán bộ tham mưu, chuyên môn</option>
+          </select>
+        </div>
+        <div class="modal-footer col-span-2">
+          <button type="button" class="btn btn-outline" data-close-modal="transferModal">Hủy</button>
+          <button type="submit" class="btn btn-primary">Xác nhận chuyển khối</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <!-- Modal: Edit Focal Point -->
   <div class="modal" id="focalModal" aria-hidden="true" role="dialog" aria-labelledby="focalModalTitle">
     <div class="modal-backdrop" data-close-modal="focalModal"></div>
