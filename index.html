@@ -284,77 +284,115 @@
             <div class="card focal-upload-card">
               <div class="card-header">
                 <div>
-                  <h2 class="card-title">Cập nhật minh chứng (Giấy chứng nhận)</h2>
-                  <p class="section-desc">Đầu mối khối chọn cán bộ, tải ảnh/PDF giấy chứng nhận hoàn thành khóa học từ nền tảng Bình dân học vụ số</p>
+                  <h2 class="card-title">Tải nhanh minh chứng (Tự động nhận diện)</h2>
+                  <p class="section-desc">Kéo thả <strong>1 hoặc nhiều ảnh (JPG/PNG) hoặc file PDF</strong> giấy chứng nhận “Bình dân học vụ số Quốc gia” — <strong>không cần chọn tên từng người</strong>. Khớp danh sách khối sẽ <strong>tự động phê duyệt hoàn thành</strong>; không khớp sẽ chuyển <strong>Admin chung</strong> duyệt.</p>
                 </div>
                 <span class="card-tag" id="uploadScopeTag">Toàn đơn vị</span>
               </div>
               <div class="card-body">
-                <form id="evidenceForm" class="form-grid">
-                  <div class="form-group col-span-2">
-                    <label for="evOfficer">Chọn cán bộ <span class="req">*</span></label>
-                    <select id="evOfficer" required></select>
+                <div class="dropzone smart-dropzone" id="smartDropzone">
+                  <input type="file" id="smartEvFiles" accept="image/png,image/jpeg,image/webp,application/pdf" multiple />
+                  <div class="dropzone-content">
+                    <svg viewBox="0 0 24 24" width="32" height="32" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                    <div style="font-size:14px;"><strong>Nhấn để chọn nhiều ảnh / PDF</strong> hoặc kéo thả vào đây</div>
+                    <small>Hỗ trợ JPG, PNG, WEBP, PDF. Hệ thống tự đọc họ tên, mã chứng nhận, ngày cấp &amp; số căn cước trên giấy chứng nhận.</small>
                   </div>
-                  <div class="form-group">
-                    <label for="evCertCode">Số hiệu giấy chứng nhận <span class="req">*</span></label>
-                    <input type="text" id="evCertCode" placeholder="VD: BDHVS-QT-2026-0142" required />
+                </div>
+
+                <div class="smart-progress" id="smartProgress" hidden>
+                  <div class="smart-progress-head">
+                    <span id="smartProgressLabel">Đang khởi tạo bộ đọc nhận diện...</span>
+                    <span id="smartProgressPct" class="mono">0%</span>
                   </div>
-                  <div class="form-group">
-                    <label for="evIssueDate">Ngày cấp chứng nhận <span class="req">*</span></label>
-                    <input type="date" id="evIssueDate" required />
+                  <div class="progress-track">
+                    <div class="progress-fill" id="smartProgressBar" style="width:0%;background:#1d4ed8;"></div>
                   </div>
-                  <div class="form-group">
-                    <label for="evScore">Điểm cuối khóa (/100) <span class="req">*</span></label>
-                    <input type="number" id="evScore" min="0" max="100" step="0.5" placeholder="Yêu cầu ≥ 80" required />
-                    <small class="form-hint" id="evScoreHint">Theo KH 129-KH/TU: đạt tối thiểu 80/100 điểm.</small>
+                </div>
+
+                <div id="smartResultsWrap" class="mt-20" hidden>
+                  <h4 style="margin:0 0 8px;font-size:13px;font-weight:700;">Kết quả nhận diện đợt tải vừa rồi</h4>
+                  <div class="table-wrap">
+                    <table class="data-table compact">
+                      <thead>
+                        <tr>
+                          <th>Tệp tải lên</th>
+                          <th>Họ tên / Mã GCN đọc được</th>
+                          <th>Kết quả xử lý</th>
+                        </tr>
+                      </thead>
+                      <tbody id="smartResultsBody"></tbody>
+                    </table>
                   </div>
-                  <div class="form-group">
-                    <label for="evDuration">Thời lượng học (phút) <span class="req">*</span></label>
-                    <input type="number" id="evDuration" min="0" max="600" placeholder="Cấp xã: 190 - 230 phút" required />
-                    <small class="form-hint">Cấp xã hoàn thành từ 190 đến 230 phút/luồng.</small>
-                  </div>
-                  <div class="form-group">
-                    <label for="evCommonVideos">Video phần chung (tối đa 11)</label>
-                    <input type="number" id="evCommonVideos" min="0" max="11" value="11" />
-                  </div>
-                  <div class="form-group">
-                    <label for="evSpecificVideos">Video phần riêng (tối đa 15)</label>
-                    <input type="number" id="evSpecificVideos" min="0" max="15" value="15" />
-                  </div>
-                  <div class="form-group col-span-2 checkboxes-row">
-                    <label class="checkbox-label">
-                      <input type="checkbox" id="evVneid" checked />
-                      <span>Đã xác thực danh tính qua tài khoản VNeID</span>
-                    </label>
-                    <label class="checkbox-label">
-                      <input type="checkbox" id="evPilot" />
-                      <span>Công nhận kết quả giai đoạn chạy thử (25/11 – 13/12/2026)</span>
-                    </label>
-                  </div>
-                  <div class="form-group col-span-2">
-                    <label for="evFile">Tệp minh chứng (Ảnh JPG/PNG hoặc PDF)</label>
-                    <div class="dropzone" id="evDropzone">
-                      <input type="file" id="evFile" accept="image/png,image/jpeg,image/webp,application/pdf" />
-                      <div class="dropzone-content" id="dropzoneText">
-                        <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
-                        <div><strong>Nhấn để chọn tệp</strong> hoặc kéo thả vào đây</div>
-                        <small>Hỗ trợ PNG, JPG, PDF (tối đa 2MB). Nếu không chọn tệp mới sẽ giữ tệp cũ hoặc tạo phiếu xác nhận điện tử.</small>
-                      </div>
-                      <div class="dropzone-preview" id="dropzonePreview" hidden></div>
+                </div>
+
+                <details class="manual-details mt-20" id="manualEvidenceDetails">
+                  <summary>Hoặc nhập thủ công theo từng cán bộ (tùy chọn)</summary>
+                  <form id="evidenceForm" class="form-grid" style="margin-top:14px;">
+                    <div class="form-group col-span-2">
+                      <label for="evOfficer">Chọn cán bộ <span class="req">*</span></label>
+                      <select id="evOfficer" required></select>
                     </div>
-                  </div>
-                  <div class="form-group col-span-2">
-                    <label for="evNote">Ghi chú của đầu mối</label>
-                    <textarea id="evNote" rows="2" placeholder="VD: Đã đối chiếu trên hệ thống cbcc.binhdanhocvuso.gov.vn..."></textarea>
-                  </div>
-                  <div class="form-actions col-span-2">
-                    <button type="reset" class="btn btn-outline" id="btnResetEvForm">Làm mới</button>
-                    <button type="submit" class="btn btn-primary">
-                      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
-                      Gửi / Cập nhật minh chứng
-                    </button>
-                  </div>
-                </form>
+                    <div class="form-group">
+                      <label for="evCertCode">Số hiệu / Mã chứng nhận <span class="req">*</span></label>
+                      <input type="text" id="evCertCode" placeholder="VD: b1e8aa7a9970..." required />
+                    </div>
+                    <div class="form-group">
+                      <label for="evIssueDate">Ngày cấp chứng nhận <span class="req">*</span></label>
+                      <input type="date" id="evIssueDate" required />
+                    </div>
+                    <div class="form-group">
+                      <label for="evScore">Điểm cuối khóa (/100)</label>
+                      <input type="number" id="evScore" min="0" max="100" step="0.5" placeholder="Để trống nếu GCN không ghi" />
+                      <small class="form-hint" id="evScoreHint">Theo KH 129-KH/TU: đạt tối thiểu 80/100 điểm.</small>
+                    </div>
+                    <div class="form-group">
+                      <label for="evDuration">Thời lượng học (phút)</label>
+                      <input type="number" id="evDuration" min="0" max="600" placeholder="Cấp xã: 190 - 230 phút" />
+                      <small class="form-hint">Cấp xã hoàn thành từ 190 đến 230 phút/luồng.</small>
+                    </div>
+                    <div class="form-group">
+                      <label for="evCommonVideos">Video phần chung (tối đa 11)</label>
+                      <input type="number" id="evCommonVideos" min="0" max="11" value="11" />
+                    </div>
+                    <div class="form-group">
+                      <label for="evSpecificVideos">Video phần riêng (tối đa 15)</label>
+                      <input type="number" id="evSpecificVideos" min="0" max="15" value="15" />
+                    </div>
+                    <div class="form-group col-span-2 checkboxes-row">
+                      <label class="checkbox-label">
+                        <input type="checkbox" id="evVneid" checked />
+                        <span>Đã xác thực danh tính qua tài khoản VNeID</span>
+                      </label>
+                      <label class="checkbox-label">
+                        <input type="checkbox" id="evPilot" />
+                        <span>Công nhận kết quả giai đoạn chạy thử (25/11 – 13/12/2026)</span>
+                      </label>
+                    </div>
+                    <div class="form-group col-span-2">
+                      <label for="evFile">Tệp minh chứng (Ảnh JPG/PNG hoặc PDF)</label>
+                      <div class="dropzone" id="evDropzone">
+                        <input type="file" id="evFile" accept="image/png,image/jpeg,image/webp,application/pdf" />
+                        <div class="dropzone-content" id="dropzoneText">
+                          <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                          <div><strong>Nhấn để chọn tệp</strong> hoặc kéo thả vào đây</div>
+                          <small>Hỗ trợ PNG, JPG, PDF (tối đa 2MB).</small>
+                        </div>
+                        <div class="dropzone-preview" id="dropzonePreview" hidden></div>
+                      </div>
+                    </div>
+                    <div class="form-group col-span-2">
+                      <label for="evNote">Ghi chú của đầu mối</label>
+                      <textarea id="evNote" rows="2" placeholder="VD: Đã đối chiếu trên hệ thống cbcc.binhdanhocvuso.gov.vn..."></textarea>
+                    </div>
+                    <div class="form-actions col-span-2">
+                      <button type="reset" class="btn btn-outline" id="btnResetEvForm">Làm mới</button>
+                      <button type="submit" class="btn btn-primary">
+                        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
+                        Gửi / Cập nhật minh chứng
+                      </button>
+                    </div>
+                  </form>
+                </details>
               </div>
             </div>
 
@@ -365,6 +403,30 @@
               <div class="card-body" id="evidenceQueueStats">
                 <!-- Rendered by JS -->
               </div>
+            </div>
+          </div>
+
+          <div class="card mt-20" id="unmatchedQueueCard" hidden>
+            <div class="card-header">
+              <div>
+                <h3 class="card-title">Minh chứng chưa khớp tên trong danh sách (Chờ Admin phê duyệt)</h3>
+                <p class="section-desc">Các tệp hệ thống không tìm thấy họ tên trùng khớp trong danh sách khối — Admin chung (Đ/c Trần Hoài Bảo) kiểm tra, gán cán bộ và phê duyệt.</p>
+              </div>
+              <span class="badge badge-warning" id="unmatchedCountBadge">0</span>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table compact">
+                <thead>
+                  <tr>
+                    <th>Tệp</th>
+                    <th>Nội dung nhận diện</th>
+                    <th>Lý do chờ duyệt</th>
+                    <th>Người tải lên</th>
+                    <th class="text-right">Thao tác (Admin)</th>
+                  </tr>
+                </thead>
+                <tbody id="unmatchedQueueBody"></tbody>
+              </table>
             </div>
           </div>
 

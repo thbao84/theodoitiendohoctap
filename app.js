@@ -7,6 +7,7 @@
 
   const STORAGE_KEY = "kh129_dashboard_state_v3";
   const AUTH_SESSION_KEY = "kh129_auth_role_v3";
+  const UNMATCHED_KEY = "kh129_unmatched_queue_v1";
   const SYNC_URL_KEY = "kh129_gsheet_api_url";
 
   const state = {
@@ -18,6 +19,7 @@
     apiUrl: "",
     lastSyncedAt: "",
     syncState: "offline", // 'offline' | 'syncing' | 'online'
+    unmatchedQueue: [],
   };
 
   function initApiUrl() {
@@ -185,6 +187,7 @@
         if (Array.isArray(parsed.officers) && parsed.focalPoints) {
           state.officers = parsed.officers;
           state.focalPoints = parsed.focalPoints;
+          try { state.unmatchedQueue = JSON.parse(localStorage.getItem(UNMATCHED_KEY) || "[]"); } catch { state.unmatchedQueue = []; }
           return;
         }
       }
@@ -192,6 +195,16 @@
       console.warn("Không thể đọc dữ liệu localStorage, dùng dữ liệu mẫu:", e);
     }
     resetToDemoData(false);
+  }
+
+  function saveUnmatchedQueue() {
+    try {
+      localStorage.setItem(UNMATCHED_KEY, JSON.stringify(state.unmatchedQueue));
+    } catch {
+      // If quota exceeded, strip heavy fileData previews and keep metadata
+      const light = state.unmatchedQueue.map((item) => ({ ...item, fileData: "" }));
+      try { localStorage.setItem(UNMATCHED_KEY, JSON.stringify(light)); } catch {}
+    }
   }
 
   function saveState() {
@@ -250,6 +263,22 @@
   function getVideoPct(o) {
     const done = (Number(o.commonVideos) || 0) + (Number(o.specificVideos) || 0);
     return Math.min(100, Math.round((done / 26) * 100));
+  }
+
+  function formatScoreText(ev) {
+    if (!ev) return "—";
+    if (ev.score === "" || ev.score === null || ev.score === undefined || (Number(ev.score) === 0 && ev.autoApproved)) {
+      return "Đạt (GCN)";
+    }
+    return `${ev.score}/100 điểm`;
+  }
+
+  function formatDurationText(ev) {
+    if (!ev) return "";
+    if (ev.duration === "" || ev.duration === null || ev.duration === undefined || Number(ev.duration) === 0) {
+      return ev.pilot ? "Chạy thử" : (ev.cccdMasked ? `CCCD: ${ev.cccdMasked}` : "Đã nộp GCN");
+    }
+    return `${ev.duration} phút${ev.pilot ? " • Chạy thử" : ""}`;
   }
 
   function formatDateVN(iso) {
@@ -474,7 +503,7 @@
     const notStarted = list.filter((o) => getOfficerStatus(o) === "not_started").length;
     const vneidCount = list.filter((o) => o.vneid).length;
 
-    const scored = list.filter((o) => o.evidence && Number(o.evidence.score) > 0);
+    const scored = list.filter((o) => o.evidence && o.evidence.score !== "" && o.evidence.score !== null && Number(o.evidence.score) > 0);
     const avgScore = scored.length
       ? (scored.reduce((s, o) => s + Number(o.evidence.score), 0) / scored.length).toFixed(1)
       : "—";
@@ -622,8 +651,8 @@
             </td>
             <td><span class="badge badge-${blk.id}">${esc(blk.name)}</span></td>
             <td>
-              <div class="cell-primary">${o.evidence.score}/100 điểm</div>
-              <div class="cell-secondary">${o.evidence.duration} phút</div>
+              <div class="cell-primary">${formatScoreText(o.evidence)}</div>
+              <div class="cell-secondary">${formatDurationText(o.evidence)}</div>
             </td>
             <td><span class="badge ${st.badge}">${st.label}</span></td>
             <td class="mono">${formatDateVN(o.evidence.submittedAt)}</td>
@@ -638,10 +667,10 @@
     }
 
     // Quality Layers
-    const passedScore = list.filter((o) => o.evidence && o.evidence.score >= 80).length;
+    const passedScore = list.filter((o) => o.evidence && (Number(o.evidence.score) >= 80 || o.evidence.reviewState === "approved")).length;
     const withEv = list.filter((o) => o.evidence).length;
     const fullVideo = list.filter((o) => getVideoPct(o) === 100).length;
-    const anomalyCount = list.filter((o) => o.evidence && (o.evidence.score < 80 || o.evidence.duration < 190 || o.evidence.reviewState === "rejected")).length;
+    const anomalyCount = list.filter((o) => o.evidence && ((o.evidence.score !== "" && o.evidence.score !== null && Number(o.evidence.score) > 0 && Number(o.evidence.score) < 80) || o.evidence.reviewState === "rejected")).length;
 
     document.getElementById("qualityLayersContainer").innerHTML = `
       <div class="quality-list">
@@ -884,8 +913,8 @@
           </td>
           <td>
             ${o.evidence
-              ? `<div class="cell-primary" style="color:${o.evidence.score >= 80 ? "#047857" : "#be123c"}">${o.evidence.score}/100 điểm</div>
-                 <div class="cell-secondary">${o.evidence.duration} phút ${o.evidence.pilot ? "• Chạy thử" : ""}</div>`
+              ? `<div class="cell-primary" style="color:${(o.evidence.score === "" || o.evidence.score === null || Number(o.evidence.score) >= 80 || o.evidence.reviewState === "approved") ? "#047857" : "#be123c"}">${formatScoreText(o.evidence)}</div>
+                 <div class="cell-secondary">${formatDurationText(o.evidence)}</div>`
               : `<span class="text-muted">Chưa có</span>`}
           </td>
           <td>
@@ -911,6 +940,418 @@
     }).join("");
   }
 
+  // ---------- SMART CERTIFICATE RECOGNITION (PDF.js + Tesseract.js OCR) ----------
+  const loadedScripts = {};
+  function loadScriptOnce(url) {
+    if (loadedScripts[url]) return loadedScripts[url];
+    loadedScripts[url] = new Promise((resolve, reject) => {
+      const s = document.createElement("script");
+      s.src = url;
+      s.async = true;
+      s.onload = () => resolve();
+      s.onerror = () => reject(new Error("Không tải được thư viện nhận diện: " + url));
+      document.head.appendChild(s);
+    });
+    return loadedScripts[url];
+  }
+
+  function removeVietnameseDiacritics(str) {
+    return String(str || "")
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/đ/g, "d")
+      .replace(/Đ/g, "D")
+      .toLowerCase()
+      .replace(/[^a-z0-9\s]/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  function normalizeExactVi(str) {
+    return String(str || "")
+      .normalize("NFC")
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}\s]/gu, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  function parseCertMetadata(text) {
+    const raw = String(text || "");
+    const flat = raw.replace(/\s+/g, " ");
+    // Extract hex cert code (e.g. b1e8aa7a9970470c8a4b9d91edb91cb5)
+    let certCode = "";
+    const hexMatch = flat.match(/\b([a-f0-9]{16,40})\b/i);
+    const codeLabelMatch = flat.match(/m[aã]\s*ch[uứ]ng\s*nh[aậ]n[:\s]*([a-z0-9\-_]{6,40})/i);
+    if (hexMatch) certCode = hexMatch[1];
+    else if (codeLabelMatch) certCode = codeLabelMatch[1];
+
+    // Extract issue date dd/mm/yyyy
+    let issueDate = "";
+    const dateMatch = flat.match(/(\d{1,2})[\/\-](\d{1,2})[\/\-](20\d{2})/);
+    if (dateMatch) {
+      const dd = dateMatch[1].padStart(2, "0");
+      const mm = dateMatch[2].padStart(2, "0");
+      issueDate = `${dateMatch[3]}-${mm}-${dd}`;
+    }
+
+    // Extract masked CCCD (e.g. 04419100****)
+    let cccdMasked = "";
+    const cccdMatch = flat.match(/(0\d{5,11}[\*\d]{2,6})/);
+    if (cccdMatch) cccdMasked = cccdMatch[1];
+
+    // Extract score if present
+    let score = "";
+    const scoreMatch = flat.match(/(\d{2,3}(?:[.,]\d)?)\s*\/\s*100/);
+    if (scoreMatch) score = Number(scoreMatch[1].replace(",", "."));
+
+    // Extract duration if present
+    let duration = "";
+    const durMatch = flat.match(/(\d{2,3})\s*ph[uú]t/i);
+    if (durMatch) duration = Number(durMatch[1]);
+
+    return { certCode, issueDate, cccdMasked, score, duration };
+  }
+
+  function matchOfficerByCertText(text, candidateOfficers) {
+    const exactHay = " " + normalizeExactVi(text) + " ";
+    const asciiHay = " " + removeVietnameseDiacritics(text) + " ";
+
+    // 1. Exact diacritic match (prefer longest name first to avoid partial overlaps)
+    const exactMatches = candidateOfficers
+      .filter((o) => {
+        const needle = " " + normalizeExactVi(o.name) + " ";
+        return needle.trim().length > 4 && exactHay.includes(needle);
+      });
+    if (exactMatches.length === 1) return { match: exactMatches[0], method: "exact", candidates: exactMatches };
+    if (exactMatches.length > 1) return { match: null, method: "ambiguous", candidates: exactMatches };
+
+    // 2. Accent-insensitive match (handles minor OCR accent misses)
+    const asciiMatches = candidateOfficers
+      .filter((o) => {
+        const needle = " " + removeVietnameseDiacritics(o.name) + " ";
+        return needle.trim().length > 4 && asciiHay.includes(needle);
+      });
+    if (asciiMatches.length === 1) return { match: asciiMatches[0], method: "fuzzy", candidates: asciiMatches };
+    if (asciiMatches.length > 1) return { match: null, method: "ambiguous", candidates: asciiMatches };
+
+    return { match: null, method: "none", candidates: [] };
+  }
+
+  function loadImageFromFile(file) {
+    return new Promise((resolve, reject) => {
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => { URL.revokeObjectURL(url); resolve(img); };
+      img.onerror = (e) => { URL.revokeObjectURL(url); reject(e); };
+      img.src = url;
+    });
+  }
+
+  function renderCroppedCanvas(source, rx, ry, rw, rh, scale = 2) {
+    const sw = source.naturalWidth || source.width;
+    const sh = source.naturalHeight || source.height;
+    const cx = Math.floor(sw * rx);
+    const cy = Math.floor(sh * ry);
+    const cw = Math.max(1, Math.floor(sw * rw));
+    const ch = Math.max(1, Math.floor(sh * rh));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.min(2400, Math.floor(cw * scale));
+    canvas.height = Math.min(1800, Math.floor(ch * scale));
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.filter = "grayscale(100%) contrast(165%)";
+    ctx.drawImage(source, cx, cy, cw, ch, 0, 0, canvas.width, canvas.height);
+    return canvas;
+  }
+
+  function fileToDataUrl(file) {
+    return new Promise((resolve, reject) => {
+      const r = new FileReader();
+      r.onload = () => resolve(r.result);
+      r.onerror = reject;
+      r.readAsDataURL(file);
+    });
+  }
+
+  async function extractTextFromCertificate(file, onProgress) {
+    let fullText = "";
+    let sourceCanvas = null;
+
+    if (file.type === "application/pdf") {
+      onProgress("Đang đọc nội dung PDF...", 20);
+      await loadScriptOnce("https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js");
+      window.pdfjsLib.GlobalWorkerOptions.workerSrc =
+        "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+      const buf = await file.arrayBuffer();
+      const pdf = await window.pdfjsLib.getDocument({ data: buf }).promise;
+      let pdfText = "";
+      for (let i = 1; i <= Math.min(pdf.numPages, 2); i++) {
+        const page = await pdf.getPage(i);
+        const content = await page.getTextContent();
+        pdfText += content.items.map((it) => it.str).join(" ") + " ";
+      }
+      if (pdfText.trim().length >= 30) {
+        return { text: pdfText, nameBandText: pdfText };
+      }
+      // Scanned PDF: render page 1 to canvas for OCR
+      const page = await pdf.getPage(1);
+      const viewport = page.getViewport({ scale: 2.0 });
+      sourceCanvas = document.createElement("canvas");
+      sourceCanvas.width = viewport.width;
+      sourceCanvas.height = viewport.height;
+      await page.render({ canvasContext: sourceCanvas.getContext("2d"), viewport }).promise;
+    } else {
+      sourceCanvas = await loadImageFromFile(file);
+    }
+
+    onProgress("Đang tải bộ nhận diện tiếng Việt (lần đầu ~5s)...", 35);
+    await loadScriptOnce("https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js");
+
+    // Pass 1: Center name band tailored to Bình dân học vụ số certificate layout
+    onProgress("Đang nhận diện họ tên trên giấy chứng nhận...", 55);
+    const nameCanvas = renderCroppedCanvas(sourceCanvas, 0.12, 0.34, 0.76, 0.19, 2);
+    const nameRes = await window.Tesseract.recognize(nameCanvas, "vie", {
+      logger: (m) => {
+        if (m.status === "recognizing text" && typeof m.progress === "number") {
+          onProgress("Đang nhận diện họ tên trên giấy chứng nhận...", Math.round(50 + m.progress * 25));
+        }
+      },
+    });
+    const nameBandText = (nameRes && nameRes.data && nameRes.data.text) || "";
+
+    // Pass 2: Bottom-left QR metadata band (Mã chứng nhận & Ngày cấp)
+    onProgress("Đang đọc mã chứng nhận & ngày cấp...", 80);
+    const metaCanvas = renderCroppedCanvas(sourceCanvas, 0.03, 0.80, 0.30, 0.18, 2.5);
+    const metaRes = await window.Tesseract.recognize(metaCanvas, "eng+vie");
+    const metaText = (metaRes && metaRes.data && metaRes.data.text) || "";
+
+    // Check if CCCD band is needed / combine
+    const cccdCanvas = renderCroppedCanvas(sourceCanvas, 0.25, 0.48, 0.50, 0.08, 2);
+    const cccdRes = await window.Tesseract.recognize(cccdCanvas, "eng+vie");
+    const cccdText = (cccdRes && cccdRes.data && cccdRes.data.text) || "";
+
+    fullText = `${nameBandText} ${cccdText} ${metaText}`;
+    return { text: fullText, nameBandText, sourceCanvas };
+  }
+
+  async function runSmartUploadBatch(fileList) {
+    if (!state.currentRole) {
+      showToast("Vui lòng đăng nhập đầu mối / Admin trước khi tải minh chứng.", "error");
+      openAuthModal("dang");
+      return;
+    }
+    const files = Array.from(fileList || []).filter((f) =>
+      ["image/png", "image/jpeg", "image/webp", "application/pdf"].includes(f.type)
+    );
+    if (!files.length) {
+      showToast("Vui lòng chọn tệp ảnh (JPG, PNG, WEBP) hoặc PDF.", "error");
+      return;
+    }
+
+    const progWrap = document.getElementById("smartProgress");
+    const progLabel = document.getElementById("smartProgressLabel");
+    const progPct = document.getElementById("smartProgressPct");
+    const progBar = document.getElementById("smartProgressBar");
+    const resWrap = document.getElementById("smartResultsWrap");
+    const resBody = document.getElementById("smartResultsBody");
+
+    progWrap.hidden = false;
+    resWrap.hidden = false;
+    resBody.innerHTML = "";
+
+    const candidates = getVisibleOfficers();
+    const submitterName = state.currentRole === "admin"
+      ? (state.focalPoints.admin && state.focalPoints.admin.name) || "Admin chung"
+      : (state.focalPoints[state.currentRole] && state.focalPoints[state.currentRole].name) || "Đầu mối khối";
+
+    let approvedCount = 0;
+    let queuedCount = 0;
+
+    for (let i = 0; i < files.length; i++) {
+      const file = files[i];
+      const setProg = (msg, pct) => {
+        progLabel.textContent = `[${i + 1}/${files.length}] ${file.name} — ${msg}`;
+        progPct.textContent = `${pct}%`;
+        progBar.style.width = `${pct}%`;
+      };
+
+      try {
+        const extracted = await extractTextFromCertificate(file, setProg);
+        let result = matchOfficerByCertText(extracted.nameBandText || extracted.text, candidates);
+
+        // Fallback full-image OCR if cropped center band didn't match
+        if (!result.match && extracted.sourceCanvas) {
+          setProg("Đang quét toàn bộ ảnh để tìm họ tên...", 88);
+          const fullCanvas = renderCroppedCanvas(extracted.sourceCanvas, 0, 0, 1, 1, 1.2);
+          const fullRes = await window.Tesseract.recognize(fullCanvas, "vie");
+          const fullOcr = (fullRes && fullRes.data && fullRes.data.text) || "";
+          extracted.text = `${extracted.text} ${fullOcr}`;
+          result = matchOfficerByCertText(extracted.text, candidates);
+        }
+
+        const meta = parseCertMetadata(extracted.text);
+        const dataUrl = await fileToDataUrl(file);
+        const todayIso = new Date().toISOString().slice(0, 10);
+
+        if (result.match) {
+          const o = result.match;
+          const certCode = meta.certCode || `GCN-${o.id}-${todayIso.replace(/-/g, "")}`;
+          const issueDate = meta.issueDate || todayIso;
+
+          o.vneid = true;
+          o.commonVideos = 11;
+          o.specificVideos = 15;
+          o.evidence = {
+            certCode,
+            issueDate,
+            score: meta.score,
+            duration: meta.duration,
+            pilot: false,
+            cccdMasked: meta.cccdMasked || "",
+            autoApproved: true,
+            reviewState: "approved",
+            submittedBy: submitterName,
+            submittedAt: todayIso,
+            note: `Hệ thống tự động nhận diện (${result.method === "exact" ? "khớp chính xác" : "khớp không dấu"}) từ tệp ${file.name} và tự động phê duyệt hoàn thành.`,
+            rejectReason: "",
+            fileName: file.name,
+            fileType: file.type,
+            fileData: !state.apiUrl && file.size <= 700 * 1024 ? dataUrl : "",
+            fileUrl: "",
+          };
+
+          if (state.apiUrl) {
+            setProg("Đang lưu tệp lên Google Drive & Sheets...", 94);
+            const resp = await apiPost({
+              action: "uploadEvidence",
+              officer: o,
+              filePayload: {
+                name: file.name,
+                type: file.type,
+                base64: dataUrl.includes(",") ? dataUrl.split(",")[1] : "",
+              },
+            });
+            if (resp && resp.fileUrl) {
+              o.evidence.fileUrl = resp.fileUrl;
+            }
+          }
+
+          approvedCount++;
+          const blk = BLOCK_MAP[o.blockId];
+          resBody.innerHTML += `
+            <tr>
+              <td><div class="cell-primary">${esc(file.name)}</div></td>
+              <td>
+                <div class="cell-primary">${esc(o.name)} <span class="badge badge-${blk.id}">${esc(blk.name)}</span></div>
+                <div class="cell-secondary mono">${esc(certCode)} • ${formatDateVN(issueDate)}${meta.cccdMasked ? ` • CCCD: ${esc(meta.cccdMasked)}` : ""}</div>
+              </td>
+              <td><span class="badge badge-success">Tự động phê duyệt hoàn thành</span></td>
+            </tr>
+          `;
+        } else {
+          // Not matched -> push to Admin approval queue
+          const reason = result.method === "ambiguous"
+            ? `Trùng tên ${result.candidates.length} cán bộ (${result.candidates.map((c) => c.name).join(", ")})`
+            : "Không tìm thấy họ tên khớp trong danh sách khối";
+          const snippet = (extracted.nameBandText || extracted.text || "").replace(/\s+/g, " ").trim().slice(0, 140);
+          state.unmatchedQueue.unshift({
+            id: `UM-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+            fileName: file.name,
+            fileType: file.type,
+            fileData: file.size <= 450 * 1024 ? dataUrl : "",
+            detectedText: snippet || "(Không đọc được chữ rõ ràng)",
+            certCode: meta.certCode || "",
+            issueDate: meta.issueDate || todayIso,
+            cccdMasked: meta.cccdMasked || "",
+            score: meta.score,
+            duration: meta.duration,
+            reason,
+            submittedBy: submitterName,
+            submittedAt: todayIso,
+            scopeRole: state.currentRole,
+          });
+          queuedCount++;
+          resBody.innerHTML += `
+            <tr>
+              <td><div class="cell-primary">${esc(file.name)}</div></td>
+              <td><div class="cell-secondary">${esc(snippet || "Không đọc được chữ rõ ràng")}</div></td>
+              <td><span class="badge badge-warning">Chờ Admin phê duyệt</span><div class="cell-secondary">${esc(reason)}</div></td>
+            </tr>
+          `;
+        }
+      } catch (err) {
+        resBody.innerHTML += `
+          <tr>
+            <td><div class="cell-primary">${esc(file.name)}</div></td>
+            <td><div class="cell-secondary" style="color:#be123c;">${esc(err.message || err)}</div></td>
+            <td><span class="badge badge-danger">Lỗi đọc tệp</span></td>
+          </tr>
+        `;
+      }
+    }
+
+    saveState();
+    saveUnmatchedQueue();
+    renderAll();
+    progLabel.textContent = `Hoàn tất: ${approvedCount} tự động phê duyệt • ${queuedCount} chờ Admin phê duyệt.`;
+    progPct.textContent = "100%";
+    progBar.style.width = "100%";
+    showToast(`Đã xử lý ${files.length} tệp: ${approvedCount} tự động duyệt, ${queuedCount} chuyển Admin duyệt.`, approvedCount > 0 ? "success" : "info");
+  }
+
+  function renderUnmatchedQueue() {
+    const card = document.getElementById("unmatchedQueueCard");
+    const badge = document.getElementById("unmatchedCountBadge");
+    const tbody = document.getElementById("unmatchedQueueBody");
+    if (!card || !badge || !tbody) return;
+
+    const visibleQueue = state.currentRole === "admin"
+      ? state.unmatchedQueue
+      : state.unmatchedQueue.filter((it) => it.scopeRole === state.currentRole);
+
+    if (!state.currentRole || !visibleQueue.length) {
+      card.hidden = true;
+      return;
+    }
+
+    card.hidden = false;
+    badge.textContent = visibleQueue.length;
+    const isAdmin = state.currentRole === "admin";
+    const officerOptions = isAdmin
+      ? state.officers.map((o) => `<option value="${o.id}">${esc(o.name)} — ${esc(BLOCK_MAP[o.blockId].name)}</option>`).join("")
+      : "";
+
+    tbody.innerHTML = visibleQueue.map((it) => `
+      <tr>
+        <td>
+          <div class="cell-primary">${esc(it.fileName)}</div>
+          <div class="cell-secondary mono">${formatDateVN(it.submittedAt)}</div>
+        </td>
+        <td>
+          <div class="cell-secondary" style="max-width:260px;">${esc(it.detectedText)}</div>
+          ${it.certCode ? `<div class="mono" style="font-size:11px;color:#334155;">Mã: ${esc(it.certCode)}</div>` : ""}
+        </td>
+        <td><span class="badge badge-warning">${esc(it.reason)}</span></td>
+        <td>${esc(it.submittedBy)}</td>
+        <td class="text-right">
+          ${isAdmin ? `
+            <div class="actions-group" style="flex-wrap:wrap;">
+              <select class="filter-select" data-assign-select="${it.id}" style="max-width:200px;padding:4px 6px;font-size:11.5px;">
+                <option value="">-- Chọn cán bộ --</option>
+                ${officerOptions}
+              </select>
+              <button class="btn btn-success btn-xs" data-approve-unmatched="${it.id}">Phê duyệt</button>
+              ${it.fileData ? `<button class="btn btn-outline btn-xs" data-preview-unmatched="${it.id}">Xem</button>` : ""}
+              <button class="btn btn-danger-outline btn-xs" data-delete-unmatched="${it.id}">Xóa</button>
+            </div>
+          ` : `<span class="badge badge-neutral">Chờ Đ/c Trần Hoài Bảo duyệt</span>`}
+        </td>
+      </tr>
+    `).join("");
+  }
+
   // ---------- VIEW 3: EVIDENCE ----------
   function renderEvidenceView() {
     const select = document.getElementById("evOfficer");
@@ -934,6 +1375,7 @@
       document.getElementById("evidenceListBody").innerHTML = "";
       document.getElementById("evidenceEmptyState").hidden = false;
       document.getElementById("evidenceEmptyState").textContent = "Vui lòng đăng nhập đầu mối / Admin để xem hồ sơ minh chứng.";
+      const um = document.getElementById("unmatchedQueueCard"); if (um) um.hidden = true;
       return;
     }
     evForm.querySelectorAll("input, select, textarea, button[type='submit']").forEach((el) => { el.disabled = false; });
@@ -960,6 +1402,7 @@
       select.value = prevVal;
     }
 
+    renderUnmatchedQueue();
     // Default date
     const dateInput = document.getElementById("evIssueDate");
     if (!dateInput.value) {
@@ -1035,8 +1478,8 @@
             <div class="cell-secondary">${formatDateVN(o.evidence.issueDate)} ${o.evidence.pilot ? "• Chạy thử" : ""}</div>
           </td>
           <td>
-            <div class="cell-primary" style="color:${o.evidence.score >= 80 ? "#047857" : "#be123c"}">${o.evidence.score}/100</div>
-            <div class="cell-secondary">${o.evidence.duration} phút</div>
+            <div class="cell-primary" style="color:${(o.evidence.score === "" || o.evidence.score === null || Number(o.evidence.score) >= 80 || o.evidence.reviewState === "approved") ? "#047857" : "#be123c"}">${formatScoreText(o.evidence)}</div>
+            <div class="cell-secondary">${formatDurationText(o.evidence)}</div>
           </td>
           <td>
             <div>${esc(o.evidence.submittedBy || "—")}</div>
@@ -1295,8 +1738,8 @@
         <div class="preview-meta-item"><span>Khối / Trục</span><strong>${esc(blk.name)} (${esc(blk.batch)})</strong></div>
         <div class="preview-meta-item"><span>Số hiệu GCN</span><strong class="mono">${esc(ev.certCode)}</strong></div>
         <div class="preview-meta-item"><span>Trạng thái duyệt</span><strong><span class="badge ${st.badge}">${st.label}</span></strong></div>
-        <div class="preview-meta-item"><span>Điểm cuối khóa</span><strong style="color:${ev.score >= 80 ? "#047857" : "#be123c"}">${ev.score}/100 điểm</strong></div>
-        <div class="preview-meta-item"><span>Thời lượng học</span><strong>${ev.duration} phút</strong></div>
+        <div class="preview-meta-item"><span>Kết quả / Điểm</span><strong style="color:${(ev.score === "" || ev.score === null || Number(ev.score) >= 80 || ev.reviewState === "approved") ? "#047857" : "#be123c"}">${formatScoreText(ev)}</strong></div>
+        <div class="preview-meta-item"><span>Thời lượng / CCCD</span><strong>${formatDurationText(ev)}</strong></div>
         <div class="preview-meta-item"><span>Đầu mối cập nhật</span><strong>${esc(ev.submittedBy || "—")}</strong></div>
       </div>
       ${ev.note ? `<p style="font-size:12.5px;color:#475569;margin:0 0 14px;"><strong>Ghi chú đầu mối:</strong> ${esc(ev.note)}</p>` : ""}
@@ -1614,6 +2057,27 @@
     });
     document.getElementById("evScore").addEventListener("input", updateScoreHint);
 
+    // Smart auto-recognition multi-file upload
+    const smartInput = document.getElementById("smartEvFiles");
+    const smartDrop = document.getElementById("smartDropzone");
+    if (smartInput && smartDrop) {
+      smartInput.addEventListener("change", (e) => {
+        if (e.target.files && e.target.files.length) {
+          runSmartUploadBatch(e.target.files);
+          e.target.value = "";
+        }
+      });
+      smartDrop.addEventListener("dragover", (e) => { e.preventDefault(); smartDrop.classList.add("dragover"); });
+      smartDrop.addEventListener("dragleave", () => smartDrop.classList.remove("dragover"));
+      smartDrop.addEventListener("drop", (e) => {
+        e.preventDefault();
+        smartDrop.classList.remove("dragover");
+        if (e.dataTransfer.files && e.dataTransfer.files.length) {
+          runSmartUploadBatch(e.dataTransfer.files);
+        }
+      });
+    }
+
     // Dropzone events
     const evFile = document.getElementById("evFile");
     const dropzone = document.getElementById("evDropzone");
@@ -1648,8 +2112,10 @@
 
       const certCode = document.getElementById("evCertCode").value.trim();
       const issueDate = document.getElementById("evIssueDate").value;
-      const score = Number(document.getElementById("evScore").value);
-      const duration = Number(document.getElementById("evDuration").value);
+      const rawScoreVal = document.getElementById("evScore").value.trim();
+      const score = rawScoreVal === "" ? "" : Number(rawScoreVal);
+      const rawDurVal = document.getElementById("evDuration").value.trim();
+      const duration = rawDurVal === "" ? "" : Number(rawDurVal);
       const commonVideos = Math.min(11, Math.max(0, Number(document.getElementById("evCommonVideos").value) || 0));
       const specificVideos = Math.min(15, Math.max(0, Number(document.getElementById("evSpecificVideos").value) || 0));
       const vneid = document.getElementById("evVneid").checked;
@@ -1674,7 +2140,7 @@
         duration,
         pilot,
         note,
-        reviewState: state.currentRole === "admin" && score >= 80 ? "approved" : "pending",
+        reviewState: state.currentRole === "admin" && (score === "" || Number(score) >= 80) ? "approved" : "pending",
         submittedBy: submitterName,
         submittedAt: new Date().toISOString().slice(0, 10),
         rejectReason: "",
@@ -1707,7 +2173,7 @@
         }
       }
 
-      if (score < 80) {
+      if (score !== "" && Number(score) < 80) {
         showToast(`Đã lưu minh chứng cho ${o.name} (Lưu ý: điểm ${score}/100 chưa đạt ngưỡng ≥ 80).`, "info");
       } else {
         showToast(`Đã cập nhật minh chứng cho ${o.name} (${o.evidence.reviewState === "approved" ? "Đã duyệt" : "Chờ Ban Chỉ Đạo duyệt"}).`, "success");
@@ -1782,6 +2248,84 @@
       const closeBtn = e.target.closest("[data-close-modal]");
       if (closeBtn) {
         closeModal(closeBtn.dataset.closeModal);
+        return;
+      }
+
+      const approveUmBtn = e.target.closest("[data-approve-unmatched]");
+      if (approveUmBtn) {
+        if (state.currentRole !== "admin") {
+          showToast("Chỉ Admin chung mới có quyền phê duyệt hồ sơ chưa khớp.", "error");
+          return;
+        }
+        const umId = approveUmBtn.dataset.approveUnmatched;
+        const item = state.unmatchedQueue.find((x) => x.id === umId);
+        const sel = document.querySelector(`[data-assign-select="${umId}"]`);
+        const officerId = sel ? sel.value : "";
+        if (!item || !officerId) {
+          showToast("Vui lòng chọn cán bộ cần gán minh chứng trước khi phê duyệt.", "error");
+          return;
+        }
+        const o = state.officers.find((x) => x.id === officerId);
+        if (!o) return;
+        const todayIso = new Date().toISOString().slice(0, 10);
+        o.vneid = true;
+        o.commonVideos = 11;
+        o.specificVideos = 15;
+        o.evidence = {
+          certCode: item.certCode || `GCN-${o.id}-${todayIso.replace(/-/g, "")}`,
+          issueDate: item.issueDate || todayIso,
+          score: item.score !== undefined ? item.score : "",
+          duration: item.duration !== undefined ? item.duration : "",
+          pilot: false,
+          cccdMasked: item.cccdMasked || "",
+          autoApproved: true,
+          reviewState: "approved",
+          submittedBy: item.submittedBy || "Đầu mối",
+          submittedAt: item.submittedAt || todayIso,
+          note: `Admin chung (Đ/c Trần Hoài Bảo) phê duyệt từ hàng đợi chưa khớp (${item.fileName}).`,
+          rejectReason: "",
+          fileName: item.fileName,
+          fileType: item.fileType,
+          fileData: !state.apiUrl ? (item.fileData || "") : "",
+          fileUrl: "",
+        };
+        if (state.apiUrl) {
+          apiPost({
+            action: "uploadEvidence",
+            officer: o,
+            filePayload: item.fileData && item.fileData.includes(",")
+              ? { name: item.fileName, type: item.fileType, base64: item.fileData.split(",")[1] }
+              : null,
+          });
+        }
+        state.unmatchedQueue = state.unmatchedQueue.filter((x) => x.id !== umId);
+        saveState();
+        saveUnmatchedQueue();
+        renderAll();
+        showToast(`Đã phê duyệt hoàn thành cho ${o.name}.`, "success");
+        return;
+      }
+
+      const previewUmBtn = e.target.closest("[data-preview-unmatched]");
+      if (previewUmBtn) {
+        const item = state.unmatchedQueue.find((x) => x.id === previewUmBtn.dataset.previewUnmatched);
+        if (!item || !item.fileData) return;
+        document.getElementById("previewModalTitle").textContent = `Minh chứng chưa khớp — ${item.fileName}`;
+        document.getElementById("previewModalBody").innerHTML = item.fileType === "application/pdf"
+          ? `<div class="preview-cert-box"><iframe src="${item.fileData}" title="${esc(item.fileName)}"></iframe></div>`
+          : `<div class="preview-cert-box"><img src="${item.fileData}" alt="${esc(item.fileName)}" /></div>`;
+        openModal("previewModal");
+        return;
+      }
+
+      const deleteUmBtn = e.target.closest("[data-delete-unmatched]");
+      if (deleteUmBtn) {
+        if (state.currentRole !== "admin") return;
+        const umId = deleteUmBtn.dataset.deleteUnmatched;
+        state.unmatchedQueue = state.unmatchedQueue.filter((x) => x.id !== umId);
+        saveUnmatchedQueue();
+        renderUnmatchedQueue();
+        showToast("Đã xóa tệp khỏi hàng đợi chờ duyệt.");
         return;
       }
 
