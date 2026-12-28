@@ -20,7 +20,10 @@
 
 const SHEET_OFFICERS = "CanBo";
 const SHEET_FOCAL = "DauMoi";
+const SHEET_SETTINGS = "CauHinh";
 const DRIVE_FOLDER_NAME = "MinhChung_KH129";
+
+const SETTINGS_HEADERS = ["key", "value", "updatedAt"];
 
 const OFFICER_HEADERS = [
   "id",
@@ -65,8 +68,9 @@ function setupSheets() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   ensureSheet_(ss, SHEET_OFFICERS, OFFICER_HEADERS);
   ensureSheet_(ss, SHEET_FOCAL, FOCAL_HEADERS);
+  ensureSheet_(ss, SHEET_SETTINGS, SETTINGS_HEADERS);
   getOrCreateDriveFolder_();
-  return "Đã khởi tạo bảng CanBo, DauMoi và thư mục Google Drive " + DRIVE_FOLDER_NAME;
+  return "Đã khởi tạo bảng CanBo, DauMoi, CauHinh và thư mục Google Drive " + DRIVE_FOLDER_NAME;
 }
 
 function ensureSheet_(ss, name, headers) {
@@ -107,10 +111,12 @@ function doGet(e) {
     const ss = SpreadsheetApp.getActiveSpreadsheet();
     const officers = readOfficers_(ensureSheet_(ss, SHEET_OFFICERS, OFFICER_HEADERS));
     const focalPoints = readFocalPoints_(ensureSheet_(ss, SHEET_FOCAL, FOCAL_HEADERS));
+    const siteSettings = readSettings_(ensureSheet_(ss, SHEET_SETTINGS, SETTINGS_HEADERS));
     return jsonOutput_({
       ok: true,
       officers: officers,
       focalPoints: focalPoints,
+      siteSettings: siteSettings,
       sheetUrl: ss.getUrl(),
       serverTime: new Date().toISOString(),
     });
@@ -214,6 +220,16 @@ function doPost(e) {
       if (!officer || !officer.id) return jsonOutput_({ ok: false, error: "Thiếu mã cán bộ." });
       upsertRow_(shOff, OFFICER_HEADERS.length, officer.id, officerToRow_(officer));
       return jsonOutput_({ ok: true, officer: officer });
+    }
+
+    if (action === "saveSettings") {
+      const shCfg = ensureSheet_(ss, SHEET_SETTINGS, SETTINGS_HEADERS);
+      const settings = body.siteSettings || {};
+      const now = new Date().toISOString();
+      Object.keys(settings).forEach((k) => {
+        upsertRow_(shCfg, SETTINGS_HEADERS.length, k, [k, String(settings[k] ?? ""), now]);
+      });
+      return jsonOutput_({ ok: true, siteSettings: settings });
     }
 
     return jsonOutput_({ ok: false, error: "Hành động không hợp lệ: " + action });
@@ -367,4 +383,17 @@ function formatSheetDate_(val) {
     return Utilities.formatDate(val, Session.getScriptTimeZone() || "Asia/Ho_Chi_Minh", "yyyy-MM-dd");
   }
   return String(val);
+}
+
+function readSettings_(sh) {
+  const lastRow = sh.getLastRow();
+  if (lastRow <= 1) return {};
+  const data = sh.getRange(2, 1, lastRow - 1, 2).getValues();
+  const out = {};
+  data.forEach((row) => {
+    const k = String(row[0] || "").trim();
+    if (!k) return;
+    out[k] = String(row[1] ?? "");
+  });
+  return out;
 }

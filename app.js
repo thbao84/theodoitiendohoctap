@@ -211,6 +211,10 @@
         });
         state.focalPoints = merged;
       }
+      if (data.siteSettings && Object.keys(data.siteSettings).length > 0) {
+        state.siteSettings = { ...DEFAULT_SITE_SETTINGS, ...data.siteSettings };
+        saveSiteSettings();
+      }
       saveState();
       state.lastSyncedAt = new Date().toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" });
       updateSyncUI("online");
@@ -2085,6 +2089,9 @@
         applySiteSettings();
         closeModal("settingsModal");
         showToast("Đã cập nhật thông tin đơn vị & trang chủ!", "success");
+        if (state.apiUrl) {
+          apiPost({ action: "saveSettings", siteSettings: state.siteSettings });
+        }
       });
     }
     const btnResetSettings = document.getElementById("btnResetSettings");
@@ -2095,6 +2102,9 @@
         applySiteSettings();
         openSettingsModal();
         showToast("Đã khôi phục nội dung mặc định.");
+        if (state.apiUrl) {
+          apiPost({ action: "saveSettings", siteSettings: state.siteSettings });
+        }
       });
     }
 
