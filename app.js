@@ -226,8 +226,15 @@
         state.siteSettings = { ...DEFAULT_SITE_SETTINGS, ...data.siteSettings };
         saveSiteSettings();
       }
+      const missingUnmatched = [];
       if (Array.isArray(data.unmatchedQueue)) {
-        state.unmatchedQueue = data.unmatchedQueue;
+        const remoteIds = new Set(data.unmatchedQueue.map((u) => u.id));
+        state.unmatchedQueue.forEach((localItem) => {
+          if (localItem && localItem.id && !remoteIds.has(localItem.id)) {
+            missingUnmatched.push(localItem);
+          }
+        });
+        state.unmatchedQueue = [...missingUnmatched, ...data.unmatchedQueue];
         saveUnmatchedQueue();
       }
       saveState();
@@ -235,9 +242,9 @@
       updateSyncUI("online");
       renderAll();
 
-      // Tự động đẩy bù các minh chứng cục bộ chưa có trên Google Sheets
+      // Tự động đẩy bù các minh chứng cục bộ chưa có trên Google Sheets (cả đã khớp và chưa khớp)
+      let syncedCount = 0;
       if (missingOnSheet.length > 0) {
-        let syncedCount = 0;
         for (const o of missingOnSheet) {
           const filePayload = o.evidence && o.evidence.fileData && o.evidence.fileData.includes(",")
             ? { name: o.evidence.fileName || `${o.id}.png`, type: o.evidence.fileType || "image/png", base64: o.evidence.fileData.split(",")[1] }
@@ -249,10 +256,26 @@
           }
         }
         saveState();
-        renderAll();
-        if (syncedCount > 0) {
-          showToast(`Đã tự động đồng bộ bù ${syncedCount} minh chứng từ máy này lên Google Sheets!`, "success");
+      }
+
+      let syncedUmCount = 0;
+      if (missingUnmatched.length > 0) {
+        for (const item of missingUnmatched) {
+          const filePayload = item.fileData && item.fileData.includes(",")
+            ? { name: item.fileName || `${item.id}.png`, type: item.fileType || "image/png", base64: item.fileData.split(",")[1] }
+            : null;
+          const resp = await apiPost({ action: "addUnmatched", item, filePayload });
+          if (resp && resp.ok) {
+            if (resp.fileUrl) item.fileUrl = resp.fileUrl;
+            syncedUmCount++;
+          }
         }
+        saveUnmatchedQueue();
+      }
+
+      if (syncedCount > 0 || syncedUmCount > 0) {
+        renderAll();
+        showToast(`Đã tự động đồng bộ bù ${syncedCount} minh chứng đã khớp và ${syncedUmCount} hồ sơ chờ duyệt lên Google Sheets!`, "success");
       } else if (notify) {
         const msg = data.officers && data.officers.length === 0
           ? "Kết nối thành công! Sheet đang trống — hãy nhấn 'Đẩy dữ liệu hiện tại lên Sheet' để khởi tạo."
