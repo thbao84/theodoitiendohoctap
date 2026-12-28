@@ -5,7 +5,7 @@
 (() => {
   "use strict";
 
-  const STORAGE_KEY = "kh129_dashboard_state_v1";
+  const STORAGE_KEY = "kh129_dashboard_state_v2";
   const SYNC_URL_KEY = "kh129_gsheet_api_url";
 
   const state = {
