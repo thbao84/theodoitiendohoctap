@@ -408,6 +408,53 @@
     return `${ev.duration} phút${ev.pilot ? " • Chạy thử" : ""}`;
   }
 
+  function extractDriveFileId(url) {
+    const s = String(url || "");
+    let m = s.match(/[?&]id=([a-zA-Z0-9_-]{15,})/);
+    if (m) return m[1];
+    m = s.match(/\/file\/d\/([a-zA-Z0-9_-]{15,})/);
+    if (m) return m[1];
+    m = s.match(/\/d\/([a-zA-Z0-9_-]{15,})/);
+    if (m) return m[1];
+    return "";
+  }
+
+  function toDirectDriveImageUrl(url) {
+    const id = extractDriveFileId(url);
+    if (id) return `https://drive.google.com/thumbnail?id=${id}&sz=w1600`;
+    return url;
+  }
+
+  function toDrivePreviewIframeUrl(url) {
+    const id = extractDriveFileId(url);
+    if (id) return `https://drive.google.com/file/d/${id}/preview`;
+    return url;
+  }
+
+  function getDaysUntilDeadline(ddmmyyyy) {
+    const parts = String(ddmmyyyy || "").split("/");
+    if (parts.length !== 3) return null;
+    const target = new Date(Number(parts[2]), Number(parts[1]) - 1, Number(parts[0]), 23, 59, 59);
+    const now = new Date();
+    const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const targetStart = new Date(target.getFullYear(), target.getMonth(), target.getDate());
+    return Math.round((targetStart - todayStart) / (1000 * 60 * 60 * 24));
+  }
+
+  function renderDeadlinePill(ddmmyyyy) {
+    const days = getDaysUntilDeadline(ddmmyyyy);
+    if (days === null) return "";
+    if (days > 14) {
+      return `<span class="badge badge-success" style="font-size:10.5px;">Còn ${days} ngày</span>`;
+    } else if (days > 0) {
+      return `<span class="badge badge-warning" style="font-size:10.5px;">Còn ${days} ngày</span>`;
+    } else if (days === 0) {
+      return `<span class="badge badge-danger" style="font-size:10.5px;">Hôm nay hết hạn!</span>`;
+    } else {
+      return `<span class="badge badge-danger" style="font-size:10.5px;">Quá hạn ${Math.abs(days)} ngày</span>`;
+    }
+  }
+
   function formatDateVN(iso) {
     if (!iso) return "—";
     const parts = String(iso).split("-");
@@ -566,6 +613,8 @@
     if (syncCard) syncCard.hidden = !isAdmin;
     if (btnSettings) btnSettings.hidden = !isAdmin;
     if (btnExport) btnExport.hidden = !isLoggedIn;
+    const dashBottomRow = document.getElementById("dashboardBottomRow");
+    if (dashBottomRow) dashBottomRow.hidden = !isLoggedIn;
 
     if (!isLoggedIn) {
       banner.hidden = false;
@@ -752,7 +801,7 @@
           </div>
           <div class="block-focal">
             ${state.currentRole ? `<span>Đầu mối: <strong>${esc(fp.name)}</strong></span>` : ""}
-            <span class="block-deadline">Hạn cấp xã: <strong>${esc(blk.deadline)}</strong></span>
+            <span class="block-deadline" style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;"><span>Hạn: <strong>${esc(blk.deadline)}</strong></span>${renderDeadlinePill(blk.deadline)}</span>
           </div>
         </div>
       `;
@@ -809,8 +858,8 @@
             </td>
             <td><span class="badge badge-${blk.id}">${esc(blk.name)}</span></td>
             <td>
-              <div class="cell-primary">${formatScoreText(o.evidence)}</div>
-              <div class="cell-secondary">${formatDurationText(o.evidence)}</div>
+              <div class="mono cell-primary" style="font-size:12px;">${esc(o.evidence.certCode || "—")}</div>
+              <div class="cell-secondary">${formatDateVN(o.evidence.issueDate)}</div>
             </td>
             <td><span class="badge ${st.badge}">${st.label}</span></td>
             <td class="mono">${formatDateVN(o.evidence.submittedAt)}</td>
@@ -886,7 +935,7 @@
             <div class="hbar-title">
               <span style="width:10px;height:10px;border-radius:3px;background:${blk.color};display:inline-block;"></span>
               <span>${esc(blk.name)}</span>
-              <span class="block-batch" style="--block-color:${blk.color};--block-soft:${blk.soft};margin-top:0;">${esc(blk.batch)}</span>
+              <span class="block-batch" style="--block-color:${blk.color};--block-soft:${blk.soft};margin-top:0;">${esc(blk.batch)}</span> ${renderDeadlinePill(blk.deadline)}
             </div>
             <div class="hbar-values">
               <span>${approved}/${t} đã duyệt${pending ? ` • ${pending} chờ` : ""}</span>
@@ -1111,8 +1160,8 @@
           </td>
           <td>
             ${o.evidence
-              ? `<div class="cell-primary" style="color:${(o.evidence.score === "" || o.evidence.score === null || Number(o.evidence.score) >= 80 || o.evidence.reviewState === "approved") ? "#047857" : "#be123c"}">${formatScoreText(o.evidence)}</div>
-                 <div class="cell-secondary">${formatDurationText(o.evidence)}</div>`
+              ? `<div class="mono cell-primary">${formatDateVN(o.evidence.issueDate)}</div>
+                 <div class="cell-secondary">${o.evidence.cccdMasked ? `CCCD: ${esc(o.evidence.cccdMasked)}` : (o.evidence.pilot ? "Chạy thử" : "Đã nộp GCN")}</div>`
               : `<span class="text-muted">Chưa có</span>`}
           </td>
           <td>
@@ -1712,8 +1761,8 @@
             <div class="cell-secondary">${formatDateVN(o.evidence.issueDate)} ${o.evidence.pilot ? "• Chạy thử" : ""}</div>
           </td>
           <td>
-            <div class="cell-primary" style="color:${(o.evidence.score === "" || o.evidence.score === null || Number(o.evidence.score) >= 80 || o.evidence.reviewState === "approved") ? "#047857" : "#be123c"}">${formatScoreText(o.evidence)}</div>
-            <div class="cell-secondary">${formatDurationText(o.evidence)}</div>
+            <div class="mono cell-primary">${formatDateVN(o.evidence.issueDate)}</div>
+            <div class="cell-secondary">${o.evidence.pilot ? "Đợt chạy thử" : (o.evidence.cccdMasked ? `CCCD: ${esc(o.evidence.cccdMasked)}` : "Đã nộp GCN")}</div>
           </td>
           <td>
             <div>${esc(o.evidence.submittedBy || "—")}</div>
@@ -1728,6 +1777,10 @@
           <td class="text-right">
             <div class="actions-group">
               <button class="btn btn-outline btn-xs" data-preview-id="${o.id}">Xem GCN</button>
+              ${(canReview || canManageOfficer(o))
+                ? `<button class="btn btn-outline btn-xs" data-upload-for="${o.id}" title="Cập nhật lại">Sửa</button>
+                   <button class="btn btn-danger-outline btn-xs" data-delete-evidence="${o.id}" title="Xóa minh chứng">Xóa</button>`
+                : ""}
               ${canReview && o.evidence.reviewState === "pending"
                 ? `<button class="btn btn-success btn-xs" data-quick-approve="${o.id}">Duyệt</button>`
                 : ""}
@@ -1933,29 +1986,49 @@
     const st = getStatusMeta(ev.reviewState);
 
     let mediaHtml = "";
-    const driveUrl = ev.fileUrl || "";
-    if (driveUrl && ev.fileType === "application/pdf") {
-      mediaHtml = `<iframe src="${esc(driveUrl)}" title="PDF Giấy chứng nhận"></iframe>
-                   <div style="margin-top:8px;"><a href="${esc(driveUrl)}" target="_blank" rel="noopener noreferrer" class="link-btn">Mở PDF trong thẻ mới →</a></div>`;
-    } else if (driveUrl) {
-      mediaHtml = `<img src="${esc(driveUrl)}" alt="Giấy chứng nhận của ${esc(o.name)}" />
-                   <div style="margin-top:8px;"><a href="${esc(driveUrl)}" target="_blank" rel="noopener noreferrer" class="link-btn">Mở ảnh gốc trên Google Drive →</a></div>`;
-    } else if (ev.fileData && ev.fileType === "application/pdf") {
+    const rawUrl = ev.fileUrl || "";
+    const driveId = extractDriveFileId(rawUrl);
+    if (ev.fileData && ev.fileType === "application/pdf") {
       mediaHtml = `<iframe src="${ev.fileData}" title="PDF Giấy chứng nhận"></iframe>`;
+    } else if (ev.fileData) {
+      mediaHtml = `<img src="${ev.fileData}" alt="Giấy chứng nhận của ${esc(o.name)}" />`;
+    } else if (rawUrl && ev.fileType === "application/pdf") {
+      mediaHtml = `<iframe src="${esc(toDrivePreviewIframeUrl(rawUrl))}" title="PDF Giấy chứng nhận" allow="autoplay"></iframe>`;
+    } else if (rawUrl && driveId) {
+      const thumbUrl = toDirectDriveImageUrl(rawUrl);
+      const iframeUrl = toDrivePreviewIframeUrl(rawUrl);
+      mediaHtml = `<img id="previewDriveImg" src="${esc(thumbUrl)}" alt="Giấy chứng nhận của ${esc(o.name)}" referrerpolicy="no-referrer" style="max-width:100%;max-height:460px;border-radius:6px;" />
+                   <iframe id="previewDriveFallback" src="${esc(iframeUrl)}" title="Giấy chứng nhận" allow="autoplay" hidden></iframe>`;
+    } else if (rawUrl) {
+      mediaHtml = `<img src="${esc(rawUrl)}" alt="Giấy chứng nhận của ${esc(o.name)}" referrerpolicy="no-referrer" />`;
     } else {
-      const src = ev.fileData || generateSampleCertSvg(o);
-      mediaHtml = `<img src="${src}" alt="Giấy chứng nhận của ${esc(o.name)}" />`;
+      mediaHtml = `<img src="${generateSampleCertSvg(o)}" alt="Giấy chứng nhận của ${esc(o.name)}" />`;
     }
 
-    const canReview = state.currentRole === "admin";
-    const reviewHtml = canReview
+    const isAdmin = state.currentRole === "admin";
+    const canManage = isAdmin || canManageOfficer(o);
+    const reviewHtml = canManage
       ? `
         <div class="review-box">
-          <label for="reviewReasonInput" style="font-size:12.5px;font-weight:600;">Ý kiến của Ban Chỉ Đạo (bắt buộc nếu yêu cầu bổ sung):</label>
-          <textarea id="reviewReasonInput" rows="2" placeholder="VD: Ảnh mờ, thiếu số hiệu chứng nhận, điểm chưa đạt ≥ 80...">${esc(ev.rejectReason || "")}</textarea>
-          <div class="review-actions">
-            <button class="btn btn-danger-outline btn-sm" id="btnModalReject" data-id="${o.id}">Yêu cầu bổ sung</button>
-            <button class="btn btn-success btn-sm" id="btnModalApprove" data-id="${o.id}">Duyệt minh chứng</button>
+          ${isAdmin ? `
+            <label for="reviewReasonInput" style="font-size:12.5px;font-weight:600;">Ý kiến xử lý / lý do yêu cầu bổ sung:</label>
+            <textarea id="reviewReasonInput" rows="2" placeholder="VD: Ảnh mờ, thiếu mã chứng nhận, nhầm người...">${esc(ev.rejectReason || "")}</textarea>
+          ` : (ev.reviewState === "rejected" && ev.rejectReason
+            ? `<div class="info-callout" style="background:#fff1f2;border-color:#fecdd3;color:#9f1239;margin-top:0;">
+                 <strong>Lý do yêu cầu bổ sung:</strong> ${esc(ev.rejectReason)}
+               </div>`
+            : "")}
+          <div class="review-actions" style="justify-content:space-between;">
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button class="btn btn-outline btn-sm" id="btnModalEditEv" data-id="${o.id}">Cập nhật minh chứng</button>
+              <button class="btn btn-danger-outline btn-sm" id="btnModalDeleteEv" data-id="${o.id}">Xóa minh chứng</button>
+            </div>
+            ${isAdmin ? `
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <button class="btn btn-danger-outline btn-sm" id="btnModalReject" data-id="${o.id}">Yêu cầu bổ sung</button>
+                <button class="btn btn-success btn-sm" id="btnModalApprove" data-id="${o.id}">Duyệt minh chứng</button>
+              </div>
+            ` : ""}
           </div>
         </div>
       `
@@ -1968,22 +2041,51 @@
     document.getElementById("previewModalTitle").textContent = `Giấy chứng nhận — ${o.name}`;
     document.getElementById("previewModalBody").innerHTML = `
       <div class="preview-cert-box">${mediaHtml}</div>
-      <div class="preview-meta-grid">
+      <div class="preview-meta-grid" style="grid-template-columns:repeat(2,minmax(0,1fr));">
         <div class="preview-meta-item"><span>Khối / Trục</span><strong>${esc(blk.name)} (${esc(blk.batch)})</strong></div>
-        <div class="preview-meta-item"><span>Số hiệu GCN</span><strong class="mono">${esc(ev.certCode)}</strong></div>
+        <div class="preview-meta-item"><span>Số hiệu / Mã GCN</span><strong class="mono">${esc(ev.certCode || "—")}</strong></div>
         <div class="preview-meta-item"><span>Trạng thái duyệt</span><strong><span class="badge ${st.badge}">${st.label}</span></strong></div>
-        <div class="preview-meta-item"><span>Kết quả / Điểm</span><strong style="color:${(ev.score === "" || ev.score === null || Number(ev.score) >= 80 || ev.reviewState === "approved") ? "#047857" : "#be123c"}">${formatScoreText(ev)}</strong></div>
-        <div class="preview-meta-item"><span>Thời lượng / CCCD</span><strong>${formatDurationText(ev)}</strong></div>
-        <div class="preview-meta-item"><span>Đầu mối cập nhật</span><strong>${esc(ev.submittedBy || "—")}</strong></div>
+        <div class="preview-meta-item"><span>Đầu mối cập nhật</span><strong>${esc(ev.submittedBy || "—")} (${formatDateVN(ev.submittedAt)})</strong></div>
       </div>
-      ${ev.note ? `<p style="font-size:12.5px;color:#475569;margin:0 0 14px;"><strong>Ghi chú đầu mối:</strong> ${esc(ev.note)}</p>` : ""}
+      ${ev.note ? `<p style="font-size:12.5px;color:#475569;margin:0 0 14px;"><strong>Ghi chú:</strong> ${esc(ev.note)}</p>` : ""}
       ${reviewHtml}
     `;
 
     openModal("previewModal");
 
+    // Fallback to embedded Drive preview iframe if thumbnail image fails to load
+    const driveImg = document.getElementById("previewDriveImg");
+    const driveIframe = document.getElementById("previewDriveFallback");
+    if (driveImg && driveIframe) {
+      driveImg.addEventListener("error", () => {
+        driveImg.hidden = true;
+        driveIframe.hidden = false;
+      });
+    }
+
+    const btnEditEv = document.getElementById("btnModalEditEv");
+    const btnDeleteEv = document.getElementById("btnModalDeleteEv");
     const btnApprove = document.getElementById("btnModalApprove");
     const btnReject = document.getElementById("btnModalReject");
+
+    if (btnEditEv) {
+      btnEditEv.addEventListener("click", () => {
+        closeModal("previewModal");
+        switchView("evidence");
+        const details = document.getElementById("manualEvidenceDetails");
+        if (details) details.open = true;
+        populateEvidenceFormForOfficer(o.id);
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      });
+    }
+    if (btnDeleteEv) {
+      btnDeleteEv.addEventListener("click", () => {
+        if (confirm(`Xóa minh chứng (giấy chứng nhận) của "${o.name}"?`)) {
+          deleteEvidence(o.id);
+          closeModal("previewModal");
+        }
+      });
+    }
     if (btnApprove) {
       btnApprove.addEventListener("click", () => {
         approveEvidence(o.id);
@@ -2000,6 +2102,21 @@
         rejectEvidence(o.id, reason);
         closeModal("previewModal");
       });
+    }
+  }
+
+  function deleteEvidence(officerId) {
+    const o = state.officers.find((x) => x.id === officerId);
+    if (!o) return;
+    o.evidence = null;
+    o.vneid = false;
+    o.commonVideos = 0;
+    o.specificVideos = 0;
+    saveState();
+    renderAll();
+    showToast(`Đã xóa minh chứng của ${o.name}.`, "success");
+    if (state.apiUrl) {
+      apiPost({ action: "saveOfficer", officer: o });
     }
   }
 
@@ -2585,12 +2702,13 @@
       const previewUmBtn = e.target.closest("[data-preview-unmatched]");
       if (previewUmBtn) {
         const item = state.unmatchedQueue.find((x) => x.id === previewUmBtn.dataset.previewUnmatched);
-        const umSrc = item.fileUrl || item.fileData;
-        if (!item || !umSrc) return;
+        const umRaw = item.fileUrl || item.fileData;
+        if (!item || !umRaw) return;
+        const umSrc = item.fileData ? item.fileData : (item.fileType === "application/pdf" ? toDrivePreviewIframeUrl(umRaw) : toDirectDriveImageUrl(umRaw));
         document.getElementById("previewModalTitle").textContent = `Minh chứng chưa khớp — ${item.fileName}`;
         document.getElementById("previewModalBody").innerHTML = item.fileType === "application/pdf"
-          ? `<div class="preview-cert-box"><iframe src="${esc(umSrc)}" title="${esc(item.fileName)}"></iframe></div>`
-          : `<div class="preview-cert-box"><img src="${esc(umSrc)}" alt="${esc(item.fileName)}" /></div>`;
+          ? `<div class="preview-cert-box"><iframe src="${esc(umSrc)}" title="${esc(item.fileName)}" allow="autoplay"></iframe></div>`
+          : `<div class="preview-cert-box"><img src="${esc(umSrc)}" alt="${esc(item.fileName)}" referrerpolicy="no-referrer" /></div>`;
         openModal("previewModal");
         return;
       }
@@ -2619,9 +2737,19 @@
         return;
       }
 
+      const delEvBtn = e.target.closest("[data-delete-evidence]");
+      if (delEvBtn) {
+        const o = state.officers.find((x) => x.id === delEvBtn.dataset.deleteEvidence);
+        if (o && confirm(`Xóa minh chứng (giấy chứng nhận) của "${o.name}"?`)) {
+          deleteEvidence(o.id);
+        }
+        return;
+      }
+
       const uploadForBtn = e.target.closest("[data-upload-for]");
       if (uploadForBtn) {
         switchView("evidence");
+        const det = document.getElementById("manualEvidenceDetails"); if (det) det.open = true;
         populateEvidenceFormForOfficer(uploadForBtn.dataset.uploadFor);
         window.scrollTo({ top: 0, behavior: "smooth" });
         return;

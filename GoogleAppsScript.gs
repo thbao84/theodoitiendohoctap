@@ -223,7 +223,7 @@ function doPost(e) {
         driveFile.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
         // Nếu là ảnh thì trả link xem trực tiếp nhúng <img>, nếu là PDF trả link preview
         if ((filePayload.type || "").indexOf("image/") === 0) {
-          fileUrl = "https://drive.google.com/uc?export=view&id=" + driveFile.getId();
+          fileUrl = "https://drive.google.com/thumbnail?id=" + driveFile.getId() + "&sz=w1600";
         } else {
           fileUrl = "https://drive.google.com/file/d/" + driveFile.getId() + "/preview";
         }
