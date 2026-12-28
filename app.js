@@ -215,6 +215,10 @@
         state.siteSettings = { ...DEFAULT_SITE_SETTINGS, ...data.siteSettings };
         saveSiteSettings();
       }
+      if (Array.isArray(data.unmatchedQueue)) {
+        state.unmatchedQueue = data.unmatchedQueue;
+        saveUnmatchedQueue();
+      }
       saveState();
       state.lastSyncedAt = new Date().toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" });
       updateSyncUI("online");
@@ -1394,11 +1398,12 @@
             ? `Trùng tên ${result.candidates.length} cán bộ (${result.candidates.map((c) => c.name).join(", ")})`
             : "Không tìm thấy họ tên khớp trong danh sách khối";
           const snippet = (extracted.nameBandText || extracted.text || "").replace(/\s+/g, " ").trim().slice(0, 140);
-          state.unmatchedQueue.unshift({
+          const umItem = {
             id: `UM-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
             fileName: file.name,
             fileType: file.type,
-            fileData: file.size <= 450 * 1024 ? dataUrl : "",
+            fileUrl: "",
+            fileData: !state.apiUrl && file.size <= 450 * 1024 ? dataUrl : "",
             detectedText: snippet || "(Không đọc được chữ rõ ràng)",
             certCode: meta.certCode || "",
             issueDate: meta.issueDate || todayIso,
@@ -1409,7 +1414,23 @@
             submittedBy: submitterName,
             submittedAt: todayIso,
             scopeRole: state.currentRole || "public",
-          });
+          };
+          state.unmatchedQueue.unshift(umItem);
+          if (state.apiUrl) {
+            setProg("Đang chuyển hồ sơ chưa khớp lên Google Sheets & Drive cho Admin...", 94);
+            const resp = await apiPost({
+              action: "addUnmatched",
+              item: umItem,
+              filePayload: {
+                name: file.name,
+                type: file.type,
+                base64: dataUrl.includes(",") ? dataUrl.split(",")[1] : "",
+              },
+            });
+            if (resp && resp.fileUrl) {
+              umItem.fileUrl = resp.fileUrl;
+            }
+          }
           queuedCount++;
           resBody.innerHTML += `
             <tr>
@@ -1436,7 +1457,11 @@
     progLabel.textContent = `Hoàn tất: ${approvedCount} tự động phê duyệt • ${queuedCount} chờ Admin phê duyệt.`;
     progPct.textContent = "100%";
     progBar.style.width = "100%";
-    showToast(`Đã xử lý ${files.length} tệp: ${approvedCount} tự động duyệt, ${queuedCount} chuyển Admin duyệt.`, approvedCount > 0 ? "success" : "info");
+    if (!state.apiUrl) {
+      showToast("Lưu ý: Máy này chưa kết nối link Google Sheets dùng chung (?api=...) nên dữ liệu chỉ lưu tạm trên máy này, máy khác sẽ không thấy.", "error");
+    } else {
+      showToast(`Đã xử lý ${files.length} tệp: ${approvedCount} tự động duyệt, ${queuedCount} chuyển Admin duyệt (đã đồng bộ Google Sheets).`, approvedCount > 0 ? "success" : "info");
+    }
   }
 
   function renderUnmatchedQueue() {
@@ -1481,7 +1506,7 @@
                 ${officerOptions}
               </select>
               <button class="btn btn-success btn-xs" data-approve-unmatched="${it.id}">Phê duyệt</button>
-              ${it.fileData ? `<button class="btn btn-outline btn-xs" data-preview-unmatched="${it.id}">Xem</button>` : ""}
+              ${(it.fileUrl || it.fileData) ? `<button class="btn btn-outline btn-xs" data-preview-unmatched="${it.id}">Xem</button>` : ""}
               <button class="btn btn-danger-outline btn-xs" data-delete-unmatched="${it.id}">Xóa</button>
             </div>
           ` : `<span class="badge badge-neutral">Chờ Đ/c Trần Hoài Bảo duyệt</span>`}
@@ -2483,7 +2508,7 @@
           fileName: item.fileName,
           fileType: item.fileType,
           fileData: !state.apiUrl ? (item.fileData || "") : "",
-          fileUrl: "",
+          fileUrl: item.fileUrl || "",
         };
         if (state.apiUrl) {
           apiPost({
@@ -2494,6 +2519,7 @@
               : null,
           });
         }
+        if (state.apiUrl) { apiPost({ action: "deleteUnmatched", id: umId }); }
         state.unmatchedQueue = state.unmatchedQueue.filter((x) => x.id !== umId);
         saveState();
         saveUnmatchedQueue();
@@ -2505,11 +2531,12 @@
       const previewUmBtn = e.target.closest("[data-preview-unmatched]");
       if (previewUmBtn) {
         const item = state.unmatchedQueue.find((x) => x.id === previewUmBtn.dataset.previewUnmatched);
-        if (!item || !item.fileData) return;
+        const umSrc = item.fileUrl || item.fileData;
+        if (!item || !umSrc) return;
         document.getElementById("previewModalTitle").textContent = `Minh chứng chưa khớp — ${item.fileName}`;
         document.getElementById("previewModalBody").innerHTML = item.fileType === "application/pdf"
-          ? `<div class="preview-cert-box"><iframe src="${item.fileData}" title="${esc(item.fileName)}"></iframe></div>`
-          : `<div class="preview-cert-box"><img src="${item.fileData}" alt="${esc(item.fileName)}" /></div>`;
+          ? `<div class="preview-cert-box"><iframe src="${esc(umSrc)}" title="${esc(item.fileName)}"></iframe></div>`
+          : `<div class="preview-cert-box"><img src="${esc(umSrc)}" alt="${esc(item.fileName)}" /></div>`;
         openModal("previewModal");
         return;
       }
@@ -2518,6 +2545,7 @@
       if (deleteUmBtn) {
         if (state.currentRole !== "admin") return;
         const umId = deleteUmBtn.dataset.deleteUnmatched;
+        if (state.apiUrl) { apiPost({ action: "deleteUnmatched", id: umId }); }
         state.unmatchedQueue = state.unmatchedQueue.filter((x) => x.id !== umId);
         saveUnmatchedQueue();
         renderUnmatchedQueue();

@@ -21,9 +21,27 @@
 const SHEET_OFFICERS = "CanBo";
 const SHEET_FOCAL = "DauMoi";
 const SHEET_SETTINGS = "CauHinh";
+const SHEET_UNMATCHED = "ChoDuyet";
 const DRIVE_FOLDER_NAME = "MinhChung_KH129";
 
 const SETTINGS_HEADERS = ["key", "value", "updatedAt"];
+const UNMATCHED_HEADERS = [
+  "id",
+  "fileName",
+  "fileType",
+  "fileUrl",
+  "detectedText",
+  "certCode",
+  "issueDate",
+  "cccdMasked",
+  "score",
+  "duration",
+  "reason",
+  "submittedBy",
+  "submittedAt",
+  "scopeRole",
+  "updatedAt",
+];
 
 const OFFICER_HEADERS = [
   "id",
@@ -69,8 +87,9 @@ function setupSheets() {
   ensureSheet_(ss, SHEET_OFFICERS, OFFICER_HEADERS);
   ensureSheet_(ss, SHEET_FOCAL, FOCAL_HEADERS);
   ensureSheet_(ss, SHEET_SETTINGS, SETTINGS_HEADERS);
+  ensureSheet_(ss, SHEET_UNMATCHED, UNMATCHED_HEADERS);
   getOrCreateDriveFolder_();
-  return "Đã khởi tạo bảng CanBo, DauMoi, CauHinh và thư mục Google Drive " + DRIVE_FOLDER_NAME;
+  return "Đã khởi tạo bảng CanBo, DauMoi, CauHinh, ChoDuyet và thư mục Google Drive " + DRIVE_FOLDER_NAME;
 }
 
 function ensureSheet_(ss, name, headers) {
@@ -112,11 +131,13 @@ function doGet(e) {
     const officers = readOfficers_(ensureSheet_(ss, SHEET_OFFICERS, OFFICER_HEADERS));
     const focalPoints = readFocalPoints_(ensureSheet_(ss, SHEET_FOCAL, FOCAL_HEADERS));
     const siteSettings = readSettings_(ensureSheet_(ss, SHEET_SETTINGS, SETTINGS_HEADERS));
+    const unmatchedQueue = readUnmatched_(ensureSheet_(ss, SHEET_UNMATCHED, UNMATCHED_HEADERS));
     return jsonOutput_({
       ok: true,
       officers: officers,
       focalPoints: focalPoints,
       siteSettings: siteSettings,
+      unmatchedQueue: unmatchedQueue,
       sheetUrl: ss.getUrl(),
       serverTime: new Date().toISOString(),
     });
@@ -396,4 +417,33 @@ function readSettings_(sh) {
     out[k] = String(row[1] ?? "");
   });
   return out;
+}
+
+function readUnmatched_(sh) {
+  const lastRow = sh.getLastRow();
+  if (lastRow <= 1) return [];
+  const data = sh.getRange(2, 1, lastRow - 1, UNMATCHED_HEADERS.length).getValues();
+  return data
+    .map((row) => {
+      const id = String(row[0] || "").trim();
+      if (!id) return null;
+      return {
+        id: id,
+        fileName: String(row[1] || ""),
+        fileType: String(row[2] || ""),
+        fileUrl: String(row[3] || ""),
+        fileData: "",
+        detectedText: String(row[4] || ""),
+        certCode: String(row[5] || ""),
+        issueDate: formatSheetDate_(row[6]),
+        cccdMasked: String(row[7] || ""),
+        score: row[8] === "" ? "" : Number(row[8]),
+        duration: row[9] === "" ? "" : Number(row[9]),
+        reason: String(row[10] || ""),
+        submittedBy: String(row[11] || ""),
+        submittedAt: formatSheetDate_(row[12]),
+        scopeRole: String(row[13] || "public"),
+      };
+    })
+    .filter(Boolean);
 }
