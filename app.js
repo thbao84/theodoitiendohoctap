@@ -199,8 +199,19 @@
     updateSyncUI("syncing", "Đang tải dữ liệu dùng chung...");
     try {
       const data = await apiGet("getAll");
+      const missingOnSheet = [];
       if (Array.isArray(data.officers) && data.officers.length > 0) {
-        state.officers = data.officers;
+        const localMap = new Map(state.officers.map((o) => [o.id, o]));
+        state.officers = data.officers.map((remote) => {
+          const local = localMap.get(remote.id);
+          // Nếu trình duyệt này đang có minh chứng mà trên Google Sheets chưa có,
+          // giữ lại và tự động đẩy bù lên Google Sheets để không bị mất dữ liệu!
+          if (!remote.evidence && local && local.evidence) {
+            missingOnSheet.push(local);
+            return local;
+          }
+          return remote;
+        });
       }
       if (data.focalPoints && Object.keys(data.focalPoints).length > 0) {
         const merged = { ...state.focalPoints };
@@ -223,7 +234,26 @@
       state.lastSyncedAt = new Date().toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" });
       updateSyncUI("online");
       renderAll();
-      if (notify) {
+
+      // Tự động đẩy bù các minh chứng cục bộ chưa có trên Google Sheets
+      if (missingOnSheet.length > 0) {
+        let syncedCount = 0;
+        for (const o of missingOnSheet) {
+          const filePayload = o.evidence && o.evidence.fileData && o.evidence.fileData.includes(",")
+            ? { name: o.evidence.fileName || `${o.id}.png`, type: o.evidence.fileType || "image/png", base64: o.evidence.fileData.split(",")[1] }
+            : null;
+          const resp = await apiPost({ action: "uploadEvidence", officer: o, filePayload });
+          if (resp && resp.ok) {
+            if (resp.fileUrl) o.evidence.fileUrl = resp.fileUrl;
+            syncedCount++;
+          }
+        }
+        saveState();
+        renderAll();
+        if (syncedCount > 0) {
+          showToast(`Đã tự động đồng bộ bù ${syncedCount} minh chứng từ máy này lên Google Sheets!`, "success");
+        }
+      } else if (notify) {
         const msg = data.officers && data.officers.length === 0
           ? "Kết nối thành công! Sheet đang trống — hãy nhấn 'Đẩy dữ liệu hiện tại lên Sheet' để khởi tạo."
           : `Đã đồng bộ ${state.officers.length} cán bộ từ Google Sheets.`;
