@@ -852,13 +852,13 @@
         const st = getStatusMeta(getOfficerStatus(o));
         return `
           <tr>
-            <td>
+            <td class="col-officer">
               <div class="cell-primary">${esc(o.name)}</div>
               <div class="cell-secondary">${esc(o.position)}</div>
             </td>
             <td><span class="badge badge-${blk.id}">${esc(blk.name)}</span></td>
-            <td>
-              <div class="mono cell-primary" style="font-size:12px;">${esc(o.evidence.certCode || "—")}</div>
+            <td class="col-cert">
+              <div class="mono cell-primary" style="font-size:11.5px;">${esc(o.evidence.certCode || "—")}</div>
               <div class="cell-secondary">${formatDateVN(o.evidence.issueDate)}</div>
             </td>
             <td><span class="badge ${st.badge}">${st.label}</span></td>
@@ -1138,7 +1138,7 @@
       return `
         <tr>
           <td class="mono text-muted">${idx + 1}</td>
-          <td>
+          <td class="col-officer">
             <div class="cell-primary">${esc(o.name)}</div>
             <div class="cell-secondary">${esc(o.position)} ${o.phone ? `• <span class="mono">${esc(o.phone)}</span>` : ""}</div>
           </td>
@@ -1164,9 +1164,9 @@
                  <div class="cell-secondary">${o.evidence.cccdMasked ? `CCCD: ${esc(o.evidence.cccdMasked)}` : (o.evidence.pilot ? "Chạy thử" : "Đã nộp GCN")}</div>`
               : `<span class="text-muted">Chưa có</span>`}
           </td>
-          <td>
+          <td class="col-cert">
             ${o.evidence
-              ? `<button class="link-btn mono" data-preview-id="${o.id}">${esc(o.evidence.certCode)}</button>`
+              ? `<button class="link-btn mono" data-preview-id="${o.id}" style="word-break:break-all;text-align:left;">${esc(o.evidence.certCode)}</button>`
               : `<span class="text-muted">Chưa nộp</span>`}
           </td>
           <td><span class="badge ${st.badge}">${st.label}</span></td>
@@ -1751,12 +1751,12 @@
       const canReview = state.currentRole === "admin";
       return `
         <tr>
-          <td>
+          <td class="col-officer">
             <div class="cell-primary">${esc(o.name)}</div>
             <div class="cell-secondary">${esc(o.position)}</div>
           </td>
           <td><span class="badge badge-${blk.id}">${esc(blk.name)}</span></td>
-          <td>
+          <td class="col-cert">
             <div class="mono cell-primary">${esc(o.evidence.certCode)}</div>
             <div class="cell-secondary">${formatDateVN(o.evidence.issueDate)} ${o.evidence.pilot ? "• Chạy thử" : ""}</div>
           </td>
@@ -1997,7 +1997,7 @@
     } else if (rawUrl && driveId) {
       const thumbUrl = toDirectDriveImageUrl(rawUrl);
       const iframeUrl = toDrivePreviewIframeUrl(rawUrl);
-      mediaHtml = `<img id="previewDriveImg" src="${esc(thumbUrl)}" alt="Giấy chứng nhận của ${esc(o.name)}" referrerpolicy="no-referrer" style="max-width:100%;max-height:460px;border-radius:6px;" />
+      mediaHtml = `<img id="previewDriveImg" src="${esc(thumbUrl)}" alt="Giấy chứng nhận của ${esc(o.name)}" referrerpolicy="no-referrer" />
                    <iframe id="previewDriveFallback" src="${esc(iframeUrl)}" title="Giấy chứng nhận" allow="autoplay" hidden></iframe>`;
     } else if (rawUrl) {
       mediaHtml = `<img src="${esc(rawUrl)}" alt="Giấy chứng nhận của ${esc(o.name)}" referrerpolicy="no-referrer" />`;
