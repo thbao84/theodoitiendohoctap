@@ -8,6 +8,19 @@
   const STORAGE_KEY = "kh129_dashboard_state_v3";
   const AUTH_SESSION_KEY = "kh129_auth_role_v3";
   const UNMATCHED_KEY = "kh129_unmatched_queue_v1";
+  const SETTINGS_KEY = "kh129_site_settings_v1";
+
+  const DEFAULT_SITE_SETTINGS = {
+    brandTitle: "Bình dân học vụ số",
+    brandSubtitle: "Cấp xã/phường • KH 129-KH/TU",
+    unitLabel: "Đơn vị triển khai",
+    unitName: "Hệ thống chính trị phường",
+    unitMeta: "Tỉnh Quảng Trị • 04 khối trục",
+    pageTitle: "Tổng quan tiến độ học tập",
+    pageSubtitle: "Theo dõi thực hiện Kế hoạch số 129-KH/TU ngày 18/12/2026 của Tỉnh ủy Quảng Trị",
+    dashboardSectionTitle: "Tiến độ theo 04 khối (trục) cấp xã/phường",
+    dashboardSectionDesc: "So sánh tỷ lệ hoàn thành Chương trình cập nhật kiến thức, kỹ năng về KH, CN, ĐMST và CĐS",
+  };
   const SYNC_URL_KEY = "kh129_gsheet_api_url";
 
   const state = {
@@ -20,7 +33,59 @@
     lastSyncedAt: "",
     syncState: "offline", // 'offline' | 'syncing' | 'online'
     unmatchedQueue: [],
+    siteSettings: { ...DEFAULT_SITE_SETTINGS },
   };
+
+  function loadSiteSettings() {
+    try {
+      const raw = localStorage.getItem(SETTINGS_KEY);
+      if (raw) {
+        state.siteSettings = { ...DEFAULT_SITE_SETTINGS, ...JSON.parse(raw) };
+        return;
+      }
+    } catch {}
+    state.siteSettings = { ...DEFAULT_SITE_SETTINGS };
+  }
+
+  function saveSiteSettings() {
+    try {
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify(state.siteSettings));
+    } catch {}
+  }
+
+  function applySiteSettings() {
+    const s = state.siteSettings || DEFAULT_SITE_SETTINGS;
+    const setTxt = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val || ""; };
+    setTxt("brandTitleText", s.brandTitle);
+    setTxt("brandSubtitleText", s.brandSubtitle);
+    setTxt("sidebarUnitLabel", s.unitLabel);
+    setTxt("sidebarUnitName", s.unitName);
+    setTxt("sidebarUnitMeta", s.unitMeta);
+    setTxt("dashboardSectionTitle", s.dashboardSectionTitle);
+    setTxt("dashboardSectionDesc", s.dashboardSectionDesc);
+    if (state.currentView === "dashboard") {
+      setTxt("pageTitle", s.pageTitle);
+      setTxt("pageSubtitle", s.pageSubtitle);
+    }
+  }
+
+  function openSettingsModal() {
+    if (state.currentRole !== "admin") {
+      showToast("Chỉ Admin cao nhất mới có quyền tùy chỉnh thông tin trang chủ.", "error");
+      return;
+    }
+    const s = state.siteSettings || DEFAULT_SITE_SETTINGS;
+    document.getElementById("setBrandTitle").value = s.brandTitle;
+    document.getElementById("setBrandSubtitle").value = s.brandSubtitle;
+    document.getElementById("setUnitLabel").value = s.unitLabel;
+    document.getElementById("setUnitName").value = s.unitName;
+    document.getElementById("setUnitMeta").value = s.unitMeta;
+    document.getElementById("setPageTitle").value = s.pageTitle;
+    document.getElementById("setPageSubtitle").value = s.pageSubtitle;
+    document.getElementById("setDashTitle").value = s.dashboardSectionTitle;
+    document.getElementById("setDashDesc").value = s.dashboardSectionDesc;
+    openModal("settingsModal");
+  }
 
   function initApiUrl() {
     const params = new URLSearchParams(window.location.search);
@@ -337,7 +402,7 @@
       btn.classList.toggle("active", btn.dataset.view === viewId);
     });
 
-    const [title, sub] = VIEW_TITLES[viewId] || VIEW_TITLES.dashboard;
+    const [title, sub] = viewId === "dashboard" ? [state.siteSettings.pageTitle, state.siteSettings.pageSubtitle] : (VIEW_TITLES[viewId] || VIEW_TITLES.dashboard);
     document.getElementById("pageTitle").textContent = title;
     document.getElementById("pageSubtitle").textContent = sub;
 
@@ -420,17 +485,44 @@
     const btnOpen = document.getElementById("btnOpenAuthModal");
     const btnOut = document.getElementById("btnLogout");
 
+    const navOfficers = document.getElementById("nav-officers");
+    const navFocal = document.getElementById("nav-focal");
+    const syncCard = document.getElementById("syncStatusCard");
+    const btnSettings = document.getElementById("btnOpenSettingsModal");
+    const btnExport = document.getElementById("btnExportReport");
+
     const scope = getRoleScope();
-    if (!scope) {
+    const isLoggedIn = !!scope;
+    const isAdmin = state.currentRole === "admin";
+
+    // Sidebar & topbar visibility rules:
+    // - Public: hide Danh sách cán bộ, Đầu mối 04 khối, Lưu trữ cục bộ / Google Sheets, Tùy chỉnh trang chủ, Xuất CSV
+    // - Block focal point (admin khối): show Danh sách cán bộ (scoped), Đầu mối 04 khối, Xuất CSV; HIDE Lưu trữ cục bộ / Google Sheets & Tùy chỉnh trang chủ
+    // - Top Admin (Trần Hoài Bảo): show ALL
+    if (navOfficers) navOfficers.hidden = !isLoggedIn;
+    if (navFocal) navFocal.hidden = !isLoggedIn;
+    if (syncCard) syncCard.hidden = !isAdmin;
+    if (btnSettings) btnSettings.hidden = !isAdmin;
+    if (btnExport) btnExport.hidden = !isLoggedIn;
+
+    if (!isLoggedIn) {
       banner.hidden = false;
-      banner.style.background = "#fef2f2";
-      banner.style.borderBottomColor = "#fecaca";
-      dot.style.background = "#b91c1c";
-      text.innerHTML = "Chế độ công khai chỉ hiển thị số liệu tổng hợp. <strong>Đăng nhập đầu mối / Admin</strong> để xem danh sách cán bộ và cập nhật minh chứng.";
-      if (scopeTag) scopeTag.textContent = "Chưa đăng nhập";
-      if (userLabel) userLabel.textContent = "Chưa đăng nhập";
-      if (btnOpen) { btnOpen.textContent = "Đăng nhập"; btnOpen.hidden = false; }
+      banner.style.background = "#eff6ff";
+      banner.style.borderBottomColor = "#bfdbfe";
+      dot.style.background = "#1d4ed8";
+      text.innerHTML = "Chào mừng! Mọi cán bộ đều có thể <strong>tải ảnh / PDF giấy chứng nhận</strong> để hệ thống tự nhận diện và ghi nhận hoàn thành <strong>không cần đăng nhập</strong>.";
+      if (scopeTag) scopeTag.textContent = "Tự cập nhật (Công khai)";
+      if (userLabel) userLabel.textContent = "Khách";
+      if (btnOpen) { btnOpen.textContent = "Đăng nhập Admin"; btnOpen.hidden = false; }
       if (btnOut) btnOut.hidden = true;
+      // Redirect away from restricted views if logged out
+      if (state.currentView === "officers" || state.currentView === "focal") {
+        state.currentView = "dashboard";
+        document.querySelectorAll(".view").forEach((v) => v.classList.remove("active"));
+        const dash = document.getElementById("view-dashboard");
+        if (dash) dash.classList.add("active");
+        document.querySelectorAll(".nav-item").forEach((btn) => btn.classList.toggle("active", btn.dataset.view === "dashboard"));
+      }
       return;
     }
 
@@ -439,12 +531,12 @@
     if (btnOpen) { btnOpen.textContent = "Đổi vai trò"; btnOpen.hidden = false; }
     if (btnOut) btnOut.hidden = false;
 
-    if (state.currentRole === "admin") {
+    if (isAdmin) {
       banner.hidden = false;
       banner.style.background = "#f1f5f9";
       banner.style.borderBottomColor = "#cbd5e1";
       dot.style.background = "#0f172a";
-      text.innerHTML = `Đang đăng nhập với quyền <strong>Admin chung — Đ/c ${esc(fp.name || "Trần Hoài Bảo")}</strong>. Toàn quyền theo dõi 04 khối, duyệt minh chứng & quản lý đầu mối.`;
+      text.innerHTML = `Đang đăng nhập với quyền <strong>Admin cao nhất — Đ/c ${esc(fp.name || "Trần Hoài Bảo")}</strong>. Toàn quyền theo dõi 04 khối, duyệt minh chứng, quản lý đầu mối & lưu trữ.`;
       if (scopeTag) scopeTag.textContent = "Admin chung (Toàn đơn vị)";
     } else {
       banner.hidden = false;
@@ -458,6 +550,7 @@
 
   // ---------- Render All ----------
   function renderAll() {
+    applySiteSettings();
     updateSidebarBadges();
     applyRoleBanner();
     renderCurrentView();
@@ -596,7 +689,7 @@
             <span>Chờ duyệt: <strong>${bPending}</strong></span>
           </div>
           <div class="block-focal">
-            <span>Đầu mối: <strong>${esc(fp.name)}</strong></span>
+            ${state.currentRole ? `<span>Đầu mối: <strong>${esc(fp.name)}</strong></span>` : ""}
             <span class="block-deadline">Hạn cấp xã: <strong>${esc(blk.deadline)}</strong></span>
           </div>
         </div>
@@ -620,6 +713,9 @@
         switchView("officers");
       });
     });
+
+    // Horizontal Bar Comparison Chart
+    renderHorizontalBarChart(list);
 
     // Bar Chart (SVG)
     renderBarChart(list);
@@ -708,6 +804,46 @@
           </div>
           <div class="quality-sub">${anomalyCount ? "Có hồ sơ điểm < 80, thời lượng < 190 phút hoặc ảnh minh chứng cần bổ sung." : "Chưa ghi nhận cảnh báo bất thường nào."}</div>
         </div>
+      </div>
+    `;
+  }
+
+  function renderHorizontalBarChart(list) {
+    const container = document.getElementById("horizontalBarChartContainer");
+    if (!container) return;
+
+    const rows = BLOCKS.map((blk) => {
+      const members = list.filter((o) => o.blockId === blk.id);
+      const t = members.length;
+      const approved = members.filter((o) => getOfficerStatus(o) === "approved").length;
+      const pending = members.filter((o) => getOfficerStatus(o) === "pending").length;
+      const pct = t ? Math.round((approved / t) * 100) : 0;
+      return `
+        <div class="hbar-row">
+          <div class="hbar-header">
+            <div class="hbar-title">
+              <span style="width:10px;height:10px;border-radius:3px;background:${blk.color};display:inline-block;"></span>
+              <span>${esc(blk.name)}</span>
+              <span class="block-batch" style="--block-color:${blk.color};--block-soft:${blk.soft};margin-top:0;">${esc(blk.batch)}</span>
+            </div>
+            <div class="hbar-values">
+              <span>${approved}/${t} đã duyệt${pending ? ` • ${pending} chờ` : ""}</span>
+              <span class="hbar-pct" style="color:${blk.color};">${pct}%</span>
+            </div>
+          </div>
+          <div class="hbar-track">
+            <div class="hbar-fill" style="width:${pct}%;background:${blk.color};">
+              ${pct >= 12 ? `${pct}%` : ""}
+            </div>
+          </div>
+        </div>
+      `;
+    }).join("");
+
+    container.innerHTML = `
+      <div class="hbar-list">${rows}</div>
+      <div class="hbar-scale">
+        <span>0%</span><span>25%</span><span>50%</span><span>75%</span><span>100% (Mục tiêu)</span>
       </div>
     `;
   }
@@ -1137,11 +1273,7 @@
   }
 
   async function runSmartUploadBatch(fileList) {
-    if (!state.currentRole) {
-      showToast("Vui lòng đăng nhập đầu mối / Admin trước khi tải minh chứng.", "error");
-      openAuthModal("dang");
-      return;
-    }
+
     const files = Array.from(fileList || []).filter((f) =>
       ["image/png", "image/jpeg", "image/webp", "application/pdf"].includes(f.type)
     );
@@ -1161,10 +1293,12 @@
     resWrap.hidden = false;
     resBody.innerHTML = "";
 
-    const candidates = getVisibleOfficers();
-    const submitterName = state.currentRole === "admin"
-      ? (state.focalPoints.admin && state.focalPoints.admin.name) || "Admin chung"
-      : (state.focalPoints[state.currentRole] && state.focalPoints[state.currentRole].name) || "Đầu mối khối";
+    const candidates = state.currentRole ? getVisibleOfficers() : state.officers;
+    const submitterName = !state.currentRole
+      ? "Cá nhân tự cập nhật"
+      : state.currentRole === "admin"
+        ? (state.focalPoints.admin && state.focalPoints.admin.name) || "Admin chung"
+        : (state.focalPoints[state.currentRole] && state.focalPoints[state.currentRole].name) || "Đầu mối khối";
 
     let approvedCount = 0;
     let queuedCount = 0;
@@ -1270,7 +1404,7 @@
             reason,
             submittedBy: submitterName,
             submittedAt: todayIso,
-            scopeRole: state.currentRole,
+            scopeRole: state.currentRole || "public",
           });
           queuedCount++;
           resBody.innerHTML += `
@@ -1359,25 +1493,42 @@
     const allowedOfficers = getVisibleOfficers();
     const allowedBlocks = getVisibleBlockIds();
     const evForm = document.getElementById("evidenceForm");
+    const manualDetails = document.getElementById("manualEvidenceDetails");
     if (!state.currentRole) {
-      select.innerHTML = `<option value="">-- Vui lòng đăng nhập đầu mối / Admin --</option>`;
-      evForm.querySelectorAll("input, select, textarea, button[type='submit']").forEach((el) => { el.disabled = true; });
+      // Public self-service mode: smart dropzone works WITHOUT login, hide manual list & officer table
+      if (manualDetails) manualDetails.hidden = true;
+      const totApproved = state.officers.filter((o) => getOfficerStatus(o) === "approved").length;
+      const totPending = state.officers.filter((o) => getOfficerStatus(o) === "pending").length;
+      const totMissing = state.officers.filter((o) => !o.evidence).length;
       document.getElementById("evidenceQueueStats").innerHTML = `
-        <div class="locked-panel" style="border:none;padding:24px 12px;margin:0;">
-          <div class="locked-panel-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+        <div class="queue-stat-list">
+          <div class="queue-stat-item">
+            <span>Đã hoàn thành (toàn đơn vị)</span>
+            <strong style="color:#047857;">${totApproved}/${state.officers.length}</strong>
           </div>
-          <h3>Cần đăng nhập đầu mối</h3>
-          <p>Chỉ cán bộ đầu mối của từng khối hoặc Admin chung mới được cập nhật và xem hồ sơ minh chứng.</p>
-          <button class="btn btn-primary btn-sm" type="button" data-open-auth="dang">Đăng nhập bằng mã PIN</button>
+          <div class="queue-stat-item">
+            <span>Chờ Admin xác nhận</span>
+            <strong style="color:#b45309;">${totPending + state.unmatchedQueue.length}</strong>
+          </div>
+          <div class="queue-stat-item">
+            <span>Chưa nộp giấy chứng nhận</span>
+            <strong style="color:#475569;">${totMissing}</strong>
+          </div>
+        </div>
+        <div class="info-callout">
+          <strong>Hướng dẫn tự cập nhật:</strong><br/>
+          • Tải trực tiếp ảnh/PDF giấy chứng nhận của bạn lên khung bên trái.<br/>
+          • Hệ thống tự nhận diện họ tên và <strong>tự động phê duyệt hoàn thành</strong> nếu trùng khớp danh sách.<br/>
+          • Nếu không đọc được tên, hồ sơ tự chuyển cho <strong>Admin chung</strong> xác nhận giúp bạn.
         </div>
       `;
       document.getElementById("evidenceListBody").innerHTML = "";
       document.getElementById("evidenceEmptyState").hidden = false;
-      document.getElementById("evidenceEmptyState").textContent = "Vui lòng đăng nhập đầu mối / Admin để xem hồ sơ minh chứng.";
+      document.getElementById("evidenceEmptyState").textContent = "Danh sách chi tiết chỉ hiển thị cho cán bộ đầu mối và Admin sau khi đăng nhập.";
       const um = document.getElementById("unmatchedQueueCard"); if (um) um.hidden = true;
       return;
     }
+    if (manualDetails) manualDetails.hidden = false;
     evForm.querySelectorAll("input, select, textarea, button[type='submit']").forEach((el) => { el.disabled = false; });
 
     if (allowedBlocks.length === 1) {
@@ -1911,6 +2062,42 @@
     document.getElementById("sidebarClose").addEventListener("click", closeSidebar);
     document.getElementById("sidebarBackdrop").addEventListener("click", closeSidebar);
 
+    // Site Settings Modal (Admin only)
+    const btnSettingsOpen = document.getElementById("btnOpenSettingsModal");
+    if (btnSettingsOpen) btnSettingsOpen.addEventListener("click", openSettingsModal);
+    const settingsForm = document.getElementById("settingsForm");
+    if (settingsForm) {
+      settingsForm.addEventListener("submit", (e) => {
+        e.preventDefault();
+        if (state.currentRole !== "admin") return;
+        state.siteSettings = {
+          brandTitle: document.getElementById("setBrandTitle").value.trim(),
+          brandSubtitle: document.getElementById("setBrandSubtitle").value.trim(),
+          unitLabel: document.getElementById("setUnitLabel").value.trim(),
+          unitName: document.getElementById("setUnitName").value.trim(),
+          unitMeta: document.getElementById("setUnitMeta").value.trim(),
+          pageTitle: document.getElementById("setPageTitle").value.trim(),
+          pageSubtitle: document.getElementById("setPageSubtitle").value.trim(),
+          dashboardSectionTitle: document.getElementById("setDashTitle").value.trim(),
+          dashboardSectionDesc: document.getElementById("setDashDesc").value.trim(),
+        };
+        saveSiteSettings();
+        applySiteSettings();
+        closeModal("settingsModal");
+        showToast("Đã cập nhật thông tin đơn vị & trang chủ!", "success");
+      });
+    }
+    const btnResetSettings = document.getElementById("btnResetSettings");
+    if (btnResetSettings) {
+      btnResetSettings.addEventListener("click", () => {
+        state.siteSettings = { ...DEFAULT_SITE_SETTINGS };
+        saveSiteSettings();
+        applySiteSettings();
+        openSettingsModal();
+        showToast("Đã khôi phục nội dung mặc định.");
+      });
+    }
+
     // Auth Modal & Logout
     document.getElementById("btnOpenAuthModal").addEventListener("click", () => openAuthModal(state.currentRole || "dang"));
     document.getElementById("btnLogout").addEventListener("click", logoutRole);
@@ -1934,7 +2121,6 @@
     });
 
     document.getElementById("btnQuickUploadBanner").addEventListener("click", () => {
-      if (!state.currentRole) { openAuthModal("dang"); return; }
       switchView("evidence");
     });
     document.getElementById("btnExportReport").addEventListener("click", exportProgressCsv);
@@ -2403,6 +2589,7 @@
 
   // ---------- Init ----------
   initApiUrl();
+  loadSiteSettings();
   loadState();
   bindEvents();
   updateSyncUI();

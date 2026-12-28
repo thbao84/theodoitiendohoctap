@@ -23,8 +23,8 @@
           </svg>
         </div>
         <div class="brand-text">
-          <span class="brand-title">Bình dân học vụ số</span>
-          <span class="brand-subtitle">Cấp xã/phường • KH 129-KH/TU</span>
+          <span class="brand-title" id="brandTitleText">Bình dân học vụ số</span>
+          <span class="brand-subtitle" id="brandSubtitleText">Cấp xã/phường • KH 129-KH/TU</span>
         </div>
         <button class="icon-btn sidebar-close" id="sidebarClose" aria-label="Đóng menu">
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
@@ -32,9 +32,9 @@
       </div>
 
       <div class="sidebar-unit-card">
-        <div class="unit-label">Đơn vị triển khai</div>
+        <div class="unit-label" id="sidebarUnitLabel">Đơn vị triển khai</div>
         <div class="unit-name" id="sidebarUnitName">Hệ thống chính trị phường</div>
-        <div class="unit-meta">Tỉnh Quảng Trị • 04 khối trục</div>
+        <div class="unit-meta" id="sidebarUnitMeta">Tỉnh Quảng Trị • 04 khối trục</div>
       </div>
 
       <nav class="sidebar-nav">
@@ -42,7 +42,7 @@
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></svg>
           <span>Tổng quan tiến độ</span>
         </button>
-        <button class="nav-item" data-view="officers" id="nav-officers">
+        <button class="nav-item" data-view="officers" id="nav-officers" hidden>
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
           <span>Danh sách cán bộ</span>
           <span class="nav-badge" id="badgeTotalOfficers">114</span>
@@ -52,7 +52,7 @@
           <span>Cập nhật minh chứng</span>
           <span class="nav-badge badge-warning" id="badgePendingEvidence">0</span>
         </button>
-        <button class="nav-item" data-view="focal" id="nav-focal">
+        <button class="nav-item" data-view="focal" id="nav-focal" hidden>
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 11l-3 3-1.5-1.5"/></svg>
           <span>Đầu mối 04 khối</span>
         </button>
@@ -63,7 +63,11 @@
       </nav>
 
       <div class="sidebar-footer">
-        <div class="sync-card" id="syncStatusCard">
+        <button class="platform-link" id="btnOpenSettingsModal" type="button" style="border:none;cursor:pointer;width:100%;font-family:inherit;" hidden>
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          <span>Tùy chỉnh trang chủ</span>
+        </button>
+        <div class="sync-card" id="syncStatusCard" hidden>
           <div class="sync-card-head">
             <span class="sync-dot offline" id="syncDot"></span>
             <span class="sync-label" id="syncLabel">Lưu trữ cục bộ</span>
@@ -142,12 +146,23 @@
           <!-- 4 Block Cards -->
           <div class="section-header">
             <div>
-              <h2 class="section-title">Tiến độ theo 04 khối (trục) cấp xã/phường</h2>
-              <p class="section-desc">Mỗi khối do 01 cán bộ đầu mối (Nhóm trưởng) phụ trách theo dõi và cập nhật giấy chứng nhận</p>
+              <h2 class="section-title" id="dashboardSectionTitle">Tiến độ theo 04 khối (trục) cấp xã/phường</h2>
+              <p class="section-desc" id="dashboardSectionDesc">So sánh tỷ lệ hoàn thành Chương trình cập nhật kiến thức, kỹ năng về KH, CN, ĐMST và CĐS</p>
             </div>
           </div>
           <div class="blocks-grid" id="blocksGrid">
             <!-- Rendered by JS -->
+          </div>
+
+          <!-- Horizontal Bar Progress Comparison -->
+          <div class="card" style="margin-bottom:20px;" id="horizontalBarChartCard">
+            <div class="card-header">
+              <h3 class="card-title">So sánh tiến độ (%) hoàn thành giữa 04 khối</h3>
+              <span class="card-tag">Biểu đồ cột ngang</span>
+            </div>
+            <div class="card-body" id="horizontalBarChartContainer">
+              <!-- Rendered by JS -->
+            </div>
           </div>
 
           <!-- Analytics Row -->
@@ -840,6 +855,62 @@
         <div class="modal-footer">
           <button type="button" class="btn btn-outline" data-close-modal="authModal">Đóng</button>
           <button type="submit" class="btn btn-primary">Xác nhận đăng nhập</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal: Customize Homepage & Unit Settings (Admin only) -->
+  <div class="modal" id="settingsModal" aria-hidden="true" role="dialog" aria-labelledby="settingsModalTitle">
+    <div class="modal-backdrop" data-close-modal="settingsModal"></div>
+    <div class="modal-panel">
+      <div class="modal-header">
+        <h3 class="modal-title" id="settingsModalTitle">Tùy chỉnh thông tin đơn vị &amp; trang chủ</h3>
+        <button class="icon-btn" data-close-modal="settingsModal" aria-label="Đóng">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <form id="settingsForm" class="modal-body form-grid">
+        <div class="form-group">
+          <label for="setBrandTitle">Tên hệ thống (góc trên trái)</label>
+          <input type="text" id="setBrandTitle" required />
+        </div>
+        <div class="form-group">
+          <label for="setBrandSubtitle">Phụ đề hệ thống</label>
+          <input type="text" id="setBrandSubtitle" required />
+        </div>
+        <div class="form-group">
+          <label for="setUnitLabel">Nhãn đơn vị triển khai</label>
+          <input type="text" id="setUnitLabel" required />
+        </div>
+        <div class="form-group">
+          <label for="setUnitName">Tên đơn vị triển khai <span class="req">*</span></label>
+          <input type="text" id="setUnitName" required placeholder="VD: Đảng ủy - UBND Phường Đông Hà" />
+        </div>
+        <div class="form-group col-span-2">
+          <label for="setUnitMeta">Dòng mô tả phụ dưới tên đơn vị</label>
+          <input type="text" id="setUnitMeta" placeholder="VD: Tỉnh Quảng Trị • 04 khối trục" />
+        </div>
+        <div class="form-group col-span-2">
+          <label for="setPageTitle">Tiêu đề trang chủ</label>
+          <input type="text" id="setPageTitle" required />
+        </div>
+        <div class="form-group col-span-2">
+          <label for="setPageSubtitle">Phụ đề trang chủ (căn cứ kế hoạch)</label>
+          <input type="text" id="setPageSubtitle" required />
+        </div>
+        <div class="form-group col-span-2">
+          <label for="setDashTitle">Tiêu đề mục tiến độ 04 khối</label>
+          <input type="text" id="setDashTitle" required />
+        </div>
+        <div class="form-group col-span-2">
+          <label for="setDashDesc">Mô tả ngắn mục tiến độ 04 khối</label>
+          <input type="text" id="setDashDesc" />
+        </div>
+        <div class="modal-footer col-span-2">
+          <button type="button" class="btn btn-outline" id="btnResetSettings">Mặc định</button>
+          <button type="button" class="btn btn-outline" data-close-modal="settingsModal">Hủy</button>
+          <button type="submit" class="btn btn-primary">Lưu thay đổi</button>
         </div>
       </form>
     </div>
