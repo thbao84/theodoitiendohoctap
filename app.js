@@ -94,7 +94,7 @@
       state.apiUrl = fromQuery.trim();
       localStorage.setItem(SYNC_URL_KEY, state.apiUrl);
     } else {
-      state.apiUrl = localStorage.getItem(SYNC_URL_KEY) || "";
+      state.apiUrl = localStorage.getItem(SYNC_URL_KEY) || DEFAULT_API_URL;
     }
   }
 
