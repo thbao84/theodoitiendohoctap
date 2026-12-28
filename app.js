@@ -138,7 +138,9 @@
       if (data.focalPoints && Object.keys(data.focalPoints).length > 0) {
         const merged = { ...state.focalPoints };
         Object.keys(data.focalPoints).forEach((k) => {
-          merged[k] = { ...(state.focalPoints[k] || {}), ...data.focalPoints[k] };
+          const incoming = data.focalPoints[k] || {};
+          const prev = state.focalPoints[k] || INITIAL_FOCAL_POINTS[k] || {};
+          merged[k] = { ...prev, ...incoming, pin: incoming.pin || prev.pin || (ROLE_SCOPES[k] && ROLE_SCOPES[k].defaultPin) || "" };
         });
         state.focalPoints = merged;
       }
@@ -344,6 +346,11 @@
     return (fp && fp.pin) || (ROLE_SCOPES[roleId] && ROLE_SCOPES[roleId].defaultPin) || "";
   }
 
+  function getFocalForBlock(blockId) {
+    const roleId = (blockId === "hdnd" || blockId === "ubnd") ? "nhanuoc" : blockId;
+    return state.focalPoints[roleId] || state.focalPoints[blockId] || INITIAL_FOCAL_POINTS[roleId] || { name: "Chưa phân công", position: "" };
+  }
+
   function openAuthModal(defaultRole = "dang") {
     const sel = document.getElementById("authRoleSelect");
     const inp = document.getElementById("authPinInput");
@@ -541,7 +548,7 @@
       const bApproved = members.filter((o) => getOfficerStatus(o) === "approved").length;
       const bPending = members.filter((o) => getOfficerStatus(o) === "pending").length;
       const bPct = bTotal ? Math.round((bApproved / bTotal) * 100) : 0;
-      const fp = state.focalPoints[blk.id];
+      const fp = getFocalForBlock(blk.id);
 
       return `
         <div class="block-card" style="--block-color:${blk.color};--block-soft:${blk.soft};" data-jump-block="${blk.id}" title="Nhấn để xem danh sách cán bộ ${esc(blk.name)}">
@@ -1651,7 +1658,7 @@
 
       const submitterName = state.currentRole === "admin"
         ? "Ban Chỉ Đạo xã/phường"
-        : state.focalPoints[state.currentRole].name;
+        : (state.focalPoints[state.currentRole] && state.focalPoints[state.currentRole].name) || (ROLE_SCOPES[state.currentRole] && ROLE_SCOPES[state.currentRole].shortLabel) || "Đầu mối";
 
       const prevFile = o.evidence ? { name: o.evidence.fileName, type: o.evidence.fileType, dataUrl: o.evidence.fileData, fileUrl: o.evidence.fileUrl || "" } : null;
       const chosenFile = state.uploadedFile || prevFile;
