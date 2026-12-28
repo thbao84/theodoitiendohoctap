@@ -73,6 +73,14 @@
     }
   }
 
+  function explainSyncError(err) {
+    const raw = String((err && err.message) || err || "");
+    if (/failed to fetch|networkerror|load failed/i.test(raw)) {
+      return "Trình duyệt bị chặn CORS/mạng. Hãy kiểm tra: (1) URL phải kết thúc bằng /exec (không phải /dev); (2) Khi Triển khai Apps Script phải chọn Thực thi: Tôi và Ai có quyền truy cập: Bất kỳ ai (Anyone); (3) Mở thử URL trong tab ẩn danh xem có trả về dữ liệu JSON không.";
+    }
+    return raw;
+  }
+
   async function apiGet(action = "getAll") {
     if (!state.apiUrl) throw new Error("Chưa cấu hình URL Google Apps Script.");
     const sep = state.apiUrl.includes("?") ? "&" : "?";
@@ -80,7 +88,13 @@
       method: "GET",
       redirect: "follow",
     });
-    const data = await res.json();
+    const text = await res.text();
+    let data;
+    try {
+      data = JSON.parse(text);
+    } catch {
+      throw new Error("URL không trả về JSON. Có thể bạn chưa chọn quyền truy cập 'Bất kỳ ai (Anyone)' hoặc dán nhầm link /dev.");
+    }
     if (!data.ok) throw new Error(data.error || "Lỗi phản hồi từ Google Sheets.");
     return data;
   }
@@ -95,14 +109,20 @@
         headers: { "Content-Type": "text/plain;charset=utf-8" },
         body: JSON.stringify(payload),
       });
-      const data = await res.json();
+      const text = await res.text();
+      let data;
+      try {
+        data = JSON.parse(text);
+      } catch {
+        throw new Error("Google Apps Script chưa trả về JSON. Kiểm tra quyền triển khai 'Bất kỳ ai (Anyone)'.");
+      }
       if (!data.ok) throw new Error(data.error || "Lỗi lưu lên Google Sheets.");
       state.lastSyncedAt = new Date().toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" });
       updateSyncUI("online");
       return data;
     } catch (err) {
       updateSyncUI("offline", "Lỗi đồng bộ — dữ liệu vẫn lưu cục bộ");
-      showToast(`Chưa đồng bộ được lên Sheets: ${err.message}`, "error");
+      showToast(`Chưa đồng bộ được lên Sheets: ${explainSyncError(err)}`, "error");
       return null;
     }
   }
@@ -116,7 +136,11 @@
         state.officers = data.officers;
       }
       if (data.focalPoints && Object.keys(data.focalPoints).length > 0) {
-        state.focalPoints = { ...state.focalPoints, ...data.focalPoints };
+        const merged = { ...state.focalPoints };
+        Object.keys(data.focalPoints).forEach((k) => {
+          merged[k] = { ...(state.focalPoints[k] || {}), ...data.focalPoints[k] };
+        });
+        state.focalPoints = merged;
       }
       saveState();
       state.lastSyncedAt = new Date().toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" });
@@ -130,7 +154,7 @@
       }
     } catch (err) {
       updateSyncUI("offline", "Không thể đọc Google Sheets");
-      if (notify) showToast(`Lỗi kết nối Google Sheets: ${err.message}`, "error");
+      if (notify) showToast(`Lỗi kết nối Google Sheets: ${explainSyncError(err)}`, "error");
     }
   }
 
