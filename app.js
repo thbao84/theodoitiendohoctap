@@ -22,6 +22,7 @@
     dashboardSectionDesc: "So sánh tỷ lệ hoàn thành Chương trình cập nhật kiến thức, kỹ năng về KH, CN, ĐMST và CĐS",
   };
   const SYNC_URL_KEY = "kh129_gsheet_api_url";
+  const DEFAULT_API_URL = "https://script.google.com/macros/s/AKfycbw1XBk8mm_S9s0L91L7V4_E5KoOuhqsfDGn-pkMEMsxlckLAs5sq4YfHvmxHGz5bRyk4Q/exec";
 
   const state = {
     officers: [],
