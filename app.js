@@ -6,6 +6,7 @@
   "use strict";
 
   const STORAGE_KEY = "kh129_dashboard_state_v1";
+  const SYNC_URL_KEY = "kh129_gsheet_api_url";
 
   const state = {
     officers: [],
@@ -13,7 +14,140 @@
     currentRole: "admin", // 'admin' | 'dang' | 'hdnd' | 'ubnd' | 'mttq'
     currentView: "dashboard",
     uploadedFile: null, // { name, type, dataUrl }
+    apiUrl: "",
+    lastSyncedAt: "",
+    syncState: "offline", // 'offline' | 'syncing' | 'online'
   };
+
+  function initApiUrl() {
+    const params = new URLSearchParams(window.location.search);
+    const fromQuery = params.get("api");
+    if (fromQuery && fromQuery.startsWith("https://script.google.com/")) {
+      state.apiUrl = fromQuery.trim();
+      localStorage.setItem(SYNC_URL_KEY, state.apiUrl);
+    } else {
+      state.apiUrl = localStorage.getItem(SYNC_URL_KEY) || "";
+    }
+  }
+
+  function updateSyncUI(mode = state.syncState, note = "") {
+    state.syncState = mode;
+    const dot = document.getElementById("syncDot");
+    const label = document.getElementById("syncLabel");
+    const meta = document.getElementById("syncMeta");
+    const quickBtn = document.getElementById("btnQuickSync");
+    const disconnectBtn = document.getElementById("btnDisconnectSync");
+    const shareBox = document.getElementById("shareLinkBox");
+    const shareInput = document.getElementById("shareLinkInput");
+
+    if (!dot || !label || !meta) return;
+    dot.className = `sync-dot ${mode}`;
+
+    if (!state.apiUrl) {
+      label.textContent = "Lưu trữ cục bộ";
+      meta.textContent = "Chưa kết nối Google Sheets";
+      if (quickBtn) quickBtn.hidden = true;
+      if (disconnectBtn) disconnectBtn.hidden = true;
+      if (shareBox) shareBox.hidden = true;
+      return;
+    }
+
+    if (quickBtn) quickBtn.hidden = false;
+    if (disconnectBtn) disconnectBtn.hidden = false;
+    if (shareBox && shareInput) {
+      const base = window.location.origin + window.location.pathname;
+      shareInput.value = `${base}?api=${encodeURIComponent(state.apiUrl)}`;
+      shareBox.hidden = false;
+    }
+
+    if (mode === "syncing") {
+      label.textContent = "Đang đồng bộ...";
+      meta.textContent = note || "Đang trao đổi dữ liệu với Google Sheets";
+    } else if (mode === "online") {
+      label.textContent = "Đã đồng bộ Sheets";
+      meta.textContent = note || (state.lastSyncedAt ? `Cập nhật lúc ${state.lastSyncedAt}` : "Dùng chung thời gian thực");
+    } else {
+      label.textContent = "Lỗi kết nối";
+      meta.textContent = note || "Không thể kết nối Google Sheets";
+    }
+  }
+
+  async function apiGet(action = "getAll") {
+    if (!state.apiUrl) throw new Error("Chưa cấu hình URL Google Apps Script.");
+    const sep = state.apiUrl.includes("?") ? "&" : "?";
+    const res = await fetch(`${state.apiUrl}${sep}action=${encodeURIComponent(action)}`, {
+      method: "GET",
+      redirect: "follow",
+    });
+    const data = await res.json();
+    if (!data.ok) throw new Error(data.error || "Lỗi phản hồi từ Google Sheets.");
+    return data;
+  }
+
+  async function apiPost(payload) {
+    if (!state.apiUrl) return null;
+    updateSyncUI("syncing", "Đang lưu lên Google Sheets...");
+    try {
+      const res = await fetch(state.apiUrl, {
+        method: "POST",
+        redirect: "follow",
+        headers: { "Content-Type": "text/plain;charset=utf-8" },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!data.ok) throw new Error(data.error || "Lỗi lưu lên Google Sheets.");
+      state.lastSyncedAt = new Date().toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" });
+      updateSyncUI("online");
+      return data;
+    } catch (err) {
+      updateSyncUI("offline", "Lỗi đồng bộ — dữ liệu vẫn lưu cục bộ");
+      showToast(`Chưa đồng bộ được lên Sheets: ${err.message}`, "error");
+      return null;
+    }
+  }
+
+  async function pullFromSheet(notify = true) {
+    if (!state.apiUrl) return;
+    updateSyncUI("syncing", "Đang tải dữ liệu dùng chung...");
+    try {
+      const data = await apiGet("getAll");
+      if (Array.isArray(data.officers) && data.officers.length > 0) {
+        state.officers = data.officers;
+      }
+      if (data.focalPoints && Object.keys(data.focalPoints).length > 0) {
+        state.focalPoints = { ...state.focalPoints, ...data.focalPoints };
+      }
+      saveState();
+      state.lastSyncedAt = new Date().toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" });
+      updateSyncUI("online");
+      renderAll();
+      if (notify) {
+        const msg = data.officers && data.officers.length === 0
+          ? "Kết nối thành công! Sheet đang trống — hãy nhấn 'Đẩy dữ liệu hiện tại lên Sheet' để khởi tạo."
+          : `Đã đồng bộ ${state.officers.length} cán bộ từ Google Sheets.`;
+        showToast(msg, "success");
+      }
+    } catch (err) {
+      updateSyncUI("offline", "Không thể đọc Google Sheets");
+      if (notify) showToast(`Lỗi kết nối Google Sheets: ${err.message}`, "error");
+    }
+  }
+
+  async function seedToSheet() {
+    if (!state.apiUrl) {
+      showToast("Vui lòng nhập URL Google Apps Script trước.", "error");
+      return;
+    }
+    if (!confirm(`Đẩy toàn bộ ${state.officers.length} cán bộ và 04 đầu mối hiện tại lên Google Sheets?`)) return;
+    const data = await apiPost({
+      action: "seed",
+      officers: state.officers,
+      focalPoints: state.focalPoints,
+    });
+    if (data && data.ok) {
+      showToast(data.message || "Đã khởi tạo dữ liệu lên Google Sheets!", "success");
+    }
+  }
 
   // ---------- Storage ----------
   function loadState() {
@@ -900,7 +1034,14 @@
     const st = getStatusMeta(ev.reviewState);
 
     let mediaHtml = "";
-    if (ev.fileData && ev.fileType === "application/pdf") {
+    const driveUrl = ev.fileUrl || "";
+    if (driveUrl && ev.fileType === "application/pdf") {
+      mediaHtml = `<iframe src="${esc(driveUrl)}" title="PDF Giấy chứng nhận"></iframe>
+                   <div style="margin-top:8px;"><a href="${esc(driveUrl)}" target="_blank" rel="noopener noreferrer" class="link-btn">Mở PDF trong thẻ mới →</a></div>`;
+    } else if (driveUrl) {
+      mediaHtml = `<img src="${esc(driveUrl)}" alt="Giấy chứng nhận của ${esc(o.name)}" />
+                   <div style="margin-top:8px;"><a href="${esc(driveUrl)}" target="_blank" rel="noopener noreferrer" class="link-btn">Mở ảnh gốc trên Google Drive →</a></div>`;
+    } else if (ev.fileData && ev.fileType === "application/pdf") {
       mediaHtml = `<iframe src="${ev.fileData}" title="PDF Giấy chứng nhận"></iframe>`;
     } else {
       const src = ev.fileData || generateSampleCertSvg(o);
@@ -971,6 +1112,9 @@
     saveState();
     renderAll();
     showToast(`Đã duyệt minh chứng cho ${o.name}.`, "success");
+    if (state.apiUrl) {
+      apiPost({ action: "reviewEvidence", officer: o });
+    }
   }
 
   function rejectEvidence(officerId, reason) {
@@ -981,6 +1125,9 @@
     saveState();
     renderAll();
     showToast(`Đã gửi yêu cầu bổ sung cho ${o.name}.`, "info");
+    if (state.apiUrl) {
+      apiPost({ action: "reviewEvidence", officer: o });
+    }
   }
 
   // ---------- CSV Export (UTF-8 BOM for Excel Vietnam) ----------
@@ -1140,18 +1287,26 @@
         specificVideos: Math.min(15, Math.max(0, Number(document.getElementById("offSpecificVideos").value) || 0)),
         vneid: document.getElementById("offVneid").checked,
       };
+      let savedOfficer = null;
       if (id) {
         const idx = state.officers.findIndex((x) => x.id === id);
-        if (idx >= 0) state.officers[idx] = { ...state.officers[idx], ...payload };
+        if (idx >= 0) {
+          state.officers[idx] = { ...state.officers[idx], ...payload };
+          savedOfficer = state.officers[idx];
+        }
         showToast(`Đã cập nhật cán bộ ${payload.name}.`, "success");
       } else {
         const nextNum = state.officers.reduce((m, o) => Math.max(m, Number(String(o.id).replace(/\D/g, "")) || 0), 0) + 1;
-        state.officers.push({ id: `CB${String(nextNum).padStart(2, "0")}`, ...payload, evidence: null });
+        savedOfficer = { id: `CB${String(nextNum).padStart(2, "0")}`, ...payload, evidence: null };
+        state.officers.push(savedOfficer);
         showToast(`Đã thêm cán bộ ${payload.name}.`, "success");
       }
       saveState();
       closeModal("officerModal");
       renderAll();
+      if (state.apiUrl && savedOfficer) {
+        apiPost({ action: "saveOfficer", officer: savedOfficer });
+      }
     });
 
     // Focal form submit
@@ -1173,6 +1328,9 @@
       closeModal("focalModal");
       renderAll();
       showToast(`Đã cập nhật thông tin đầu mối ${BLOCK_MAP[blockId].name}.`, "success");
+      if (state.apiUrl) {
+        apiPost({ action: "saveFocal", focalPoint: state.focalPoints[blockId] });
+      }
     });
 
     // Evidence officer select & score hint
@@ -1200,7 +1358,7 @@
     });
 
     // Evidence form submit
-    document.getElementById("evidenceForm").addEventListener("submit", (e) => {
+    document.getElementById("evidenceForm").addEventListener("submit", async (e) => {
       e.preventDefault();
       const officerId = document.getElementById("evOfficer").value;
       const o = state.officers.find((x) => x.id === officerId);
@@ -1227,8 +1385,9 @@
         ? "Ban Chỉ Đạo xã/phường"
         : state.focalPoints[state.currentRole].name;
 
-      const prevFile = o.evidence ? { name: o.evidence.fileName, type: o.evidence.fileType, dataUrl: o.evidence.fileData } : null;
+      const prevFile = o.evidence ? { name: o.evidence.fileName, type: o.evidence.fileType, dataUrl: o.evidence.fileData, fileUrl: o.evidence.fileUrl || "" } : null;
       const chosenFile = state.uploadedFile || prevFile;
+      const newlyUploaded = state.uploadedFile ? { ...state.uploadedFile } : null;
 
       o.vneid = vneid;
       o.commonVideos = commonVideos;
@@ -1246,7 +1405,8 @@
         rejectReason: "",
         fileName: chosenFile ? chosenFile.name : `${certCode}.svg`,
         fileType: chosenFile ? chosenFile.type : "image/svg+xml",
-        fileData: chosenFile ? chosenFile.dataUrl : "",
+        fileData: chosenFile && !state.apiUrl ? (chosenFile.dataUrl || "") : "",
+        fileUrl: chosenFile ? (chosenFile.fileUrl || "") : "",
       };
 
       saveState();
@@ -1255,10 +1415,84 @@
       document.getElementById("evIssueDate").value = new Date().toISOString().slice(0, 10);
       renderAll();
 
+      if (state.apiUrl) {
+        let filePayload = null;
+        if (newlyUploaded && newlyUploaded.dataUrl && newlyUploaded.dataUrl.includes(",")) {
+          filePayload = {
+            name: newlyUploaded.name,
+            type: newlyUploaded.type,
+            base64: newlyUploaded.dataUrl.split(",")[1],
+          };
+        }
+        const resp = await apiPost({ action: "uploadEvidence", officer: o, filePayload });
+        if (resp && resp.fileUrl) {
+          o.evidence.fileUrl = resp.fileUrl;
+          saveState();
+          renderAll();
+        }
+      }
+
       if (score < 80) {
         showToast(`Đã lưu minh chứng cho ${o.name} (Lưu ý: điểm ${score}/100 chưa đạt ngưỡng ≥ 80).`, "info");
       } else {
         showToast(`Đã cập nhật minh chứng cho ${o.name} (${o.evidence.reviewState === "approved" ? "Đã duyệt" : "Chờ Ban Chỉ Đạo duyệt"}).`, "success");
+      }
+    });
+
+    // Sync Modal Controls
+    document.getElementById("btnOpenSyncModal").addEventListener("click", () => {
+      document.getElementById("syncApiUrl").value = state.apiUrl;
+      updateSyncUI();
+      openModal("syncModal");
+    });
+
+    document.getElementById("btnQuickSync").addEventListener("click", () => pullFromSheet(true));
+
+    document.getElementById("btnConnectSync").addEventListener("click", async () => {
+      const url = document.getElementById("syncApiUrl").value.trim();
+      if (!url || !url.startsWith("https://script.google.com/")) {
+        showToast("URL không hợp lệ. URL phải bắt đầu bằng https://script.google.com/", "error");
+        return;
+      }
+      state.apiUrl = url;
+      localStorage.setItem(SYNC_URL_KEY, url);
+      await pullFromSheet(true);
+    });
+
+    document.getElementById("btnPullFromSheet").addEventListener("click", () => pullFromSheet(true));
+    document.getElementById("btnSeedToSheet").addEventListener("click", seedToSheet);
+
+    document.getElementById("btnDisconnectSync").addEventListener("click", () => {
+      if (!confirm("Ngắt kết nối Google Sheets? Dữ liệu hiện tại vẫn giữ cục bộ trên trình duyệt.")) return;
+      state.apiUrl = "";
+      state.lastSyncedAt = "";
+      localStorage.removeItem(SYNC_URL_KEY);
+      document.getElementById("syncApiUrl").value = "";
+      updateSyncUI("offline");
+      showToast("Đã ngắt kết nối Google Sheets.");
+    });
+
+    document.getElementById("btnCopyShareLink").addEventListener("click", async () => {
+      const inp = document.getElementById("shareLinkInput");
+      try {
+        await navigator.clipboard.writeText(inp.value);
+        showToast("Đã sao chép link chia sẻ tự động kết nối!", "success");
+      } catch {
+        inp.select();
+        document.execCommand("copy");
+        showToast("Đã sao chép link chia sẻ!", "success");
+      }
+    });
+
+    document.getElementById("btnCopyGasCode").addEventListener("click", async () => {
+      try {
+        const res = await fetch("GoogleAppsScript.gs");
+        if (!res.ok) throw new Error("Không tải được tệp GoogleAppsScript.gs");
+        const code = await res.text();
+        await navigator.clipboard.writeText(code);
+        showToast("Đã sao chép toàn bộ mã GoogleAppsScript.gs vào clipboard!", "success");
+      } catch (err) {
+        showToast(`Không sao chép tự động được: ${err.message}`, "error");
       }
     });
 
@@ -1310,6 +1544,9 @@
           saveState();
           renderAll();
           showToast(`Đã xóa cán bộ ${o.name}.`);
+          if (state.apiUrl) {
+            apiPost({ action: "deleteOfficer", id: o.id });
+          }
         }
         return;
       }
@@ -1340,7 +1577,12 @@
   }
 
   // ---------- Init ----------
+  initApiUrl();
   loadState();
   bindEvents();
+  updateSyncUI();
   renderAll();
+  if (state.apiUrl) {
+    pullFromSheet(false);
+  }
 })();

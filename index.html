@@ -63,13 +63,21 @@
       </nav>
 
       <div class="sidebar-footer">
+        <div class="sync-card" id="syncStatusCard">
+          <div class="sync-card-head">
+            <span class="sync-dot offline" id="syncDot"></span>
+            <span class="sync-label" id="syncLabel">Lưu trữ cục bộ</span>
+          </div>
+          <div class="sync-meta" id="syncMeta">Chưa kết nối Google Sheets</div>
+          <button class="sync-btn" id="btnOpenSyncModal">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
+            <span>Kết nối Google Sheets</span>
+          </button>
+        </div>
         <a href="https://cbcc.binhdanhocvuso.gov.vn" target="_blank" rel="noopener noreferrer" class="platform-link">
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
           <span>Nền tảng học trực tuyến</span>
         </a>
-        <div class="sidebar-note">
-          Dữ liệu lưu cục bộ trên trình duyệt. Khuyến nghị xuất báo cáo CSV định kỳ.
-        </div>
       </div>
     </aside>
 
@@ -90,6 +98,10 @@
         </div>
 
         <div class="topbar-right">
+          <button class="btn btn-outline btn-sm" id="btnQuickSync" title="Đồng bộ dữ liệu từ Google Sheets" hidden>
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
+            <span class="hide-sm">Làm mới</span>
+          </button>
           <div class="role-switcher-wrap">
             <label for="roleSwitcher" class="role-label">Vai trò đang xem:</label>
             <select id="roleSwitcher" class="role-select" aria-label="Chọn vai trò người dùng">
@@ -634,6 +646,57 @@
       </div>
       <div class="modal-body" id="previewModalBody">
         <!-- Rendered by JS -->
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Google Sheets & Drive Sync -->
+  <div class="modal" id="syncModal" aria-hidden="true" role="dialog" aria-labelledby="syncModalTitle">
+    <div class="modal-backdrop" data-close-modal="syncModal"></div>
+    <div class="modal-panel modal-lg">
+      <div class="modal-header">
+        <h3 class="modal-title" id="syncModalTitle">Kết nối lưu trữ trực tuyến (Google Sheets &amp; Drive — Miễn phí)</h3>
+        <button class="icon-btn" data-close-modal="syncModal" aria-label="Đóng">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <div class="form-group">
+          <label for="syncApiUrl">URL ứng dụng web Google Apps Script</label>
+          <input type="text" id="syncApiUrl" class="mono" placeholder="https://script.google.com/macros/s/.../exec" />
+          <small class="form-hint">Dán URL nhận được sau khi triển khai <strong>GoogleAppsScript.gs</strong> dưới dạng Ứng dụng web (chế độ truy cập: Bất kỳ ai).</small>
+        </div>
+
+        <div class="sync-actions-bar">
+          <button type="button" class="btn btn-primary btn-sm" id="btnConnectSync">Kiểm tra &amp; Kết nối</button>
+          <button type="button" class="btn btn-outline btn-sm" id="btnPullFromSheet">Tải dữ liệu từ Sheet</button>
+          <button type="button" class="btn btn-success btn-sm" id="btnSeedToSheet">Đẩy dữ liệu hiện tại lên Sheet</button>
+          <button type="button" class="btn btn-danger-outline btn-sm" id="btnDisconnectSync" hidden>Ngắt kết nối</button>
+        </div>
+
+        <div class="share-link-box" id="shareLinkBox" hidden>
+          <strong>Link chia sẻ dùng chung cho 04 đầu mối (tự động kết nối sẵn):</strong>
+          <div class="share-link-row">
+            <input type="text" id="shareLinkInput" readonly />
+            <button type="button" class="btn btn-success btn-sm" id="btnCopyShareLink">Sao chép link</button>
+          </div>
+          <small style="display:block;margin-top:6px;">Gửi link này vào nhóm Zalo cán bộ: 4 đầu mối (Đảng, HĐND, UBND, UBMTTQVN) mở lên là dùng chung dữ liệu ngay, không cần cài đặt lại.</small>
+        </div>
+
+        <div class="sync-guide mt-20">
+          <strong>Hướng dẫn thiết lập lần đầu (miễn phí 100%, không cần thẻ thanh toán):</strong>
+          <ol>
+            <li>Tạo 1 bảng tính <strong>Google Sheets</strong> mới trên Google Drive của đơn vị.</li>
+            <li>Vào <strong>Tiện ích mở rộng → Apps Script</strong>, xóa mã mặc định và dán mã từ tệp <code>GoogleAppsScript.gs</code> vào rồi nhấn <strong>Lưu</strong>.</li>
+            <li>Nhấn <strong>Triển khai → Tùy chọn triển khai mới → Ứng dụng web</strong> (Thực thi dưới tư cách: <em>Tôi</em>; Ai có quyền truy cập: <em>Bất kỳ ai</em>).</li>
+            <li>Sao chép <strong>URL ứng dụng web</strong> dán vào ô phía trên và nhấn <strong>Kiểm tra &amp; Kết nối</strong>.</li>
+            <li>Nếu Sheet còn trống, nhấn <strong>Đẩy dữ liệu hiện tại lên Sheet</strong> để khởi tạo sẵn danh sách cán bộ &amp; 04 đầu mối.</li>
+          </ol>
+          <button type="button" class="btn btn-outline btn-sm" id="btnCopyGasCode">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+            Sao chép mã GoogleAppsScript.gs
+          </button>
+        </div>
       </div>
     </div>
   </div>
