@@ -200,19 +200,8 @@
     updateSyncUI("syncing", "Đang tải dữ liệu dùng chung...");
     try {
       const data = await apiGet("getAll");
-      const missingOnSheet = [];
       if (Array.isArray(data.officers) && data.officers.length > 0) {
-        const localMap = new Map(state.officers.map((o) => [o.id, o]));
-        state.officers = data.officers.map((remote) => {
-          const local = localMap.get(remote.id);
-          // Nếu trình duyệt này đang có minh chứng mà trên Google Sheets chưa có,
-          // giữ lại và tự động đẩy bù lên Google Sheets để không bị mất dữ liệu!
-          if (!remote.evidence && local && local.evidence) {
-            missingOnSheet.push(local);
-            return local;
-          }
-          return remote;
-        });
+        state.officers = data.officers;
       }
       if (data.focalPoints && Object.keys(data.focalPoints).length > 0) {
         const merged = { ...state.focalPoints };
@@ -227,15 +216,8 @@
         state.siteSettings = { ...DEFAULT_SITE_SETTINGS, ...data.siteSettings };
         saveSiteSettings();
       }
-      const missingUnmatched = [];
       if (Array.isArray(data.unmatchedQueue)) {
-        const remoteIds = new Set(data.unmatchedQueue.map((u) => u.id));
-        state.unmatchedQueue.forEach((localItem) => {
-          if (localItem && localItem.id && !remoteIds.has(localItem.id)) {
-            missingUnmatched.push(localItem);
-          }
-        });
-        state.unmatchedQueue = [...missingUnmatched, ...data.unmatchedQueue];
+        state.unmatchedQueue = data.unmatchedQueue;
         saveUnmatchedQueue();
       }
       saveState();
@@ -243,41 +225,7 @@
       updateSyncUI("online");
       renderAll();
 
-      // Tự động đẩy bù các minh chứng cục bộ chưa có trên Google Sheets (cả đã khớp và chưa khớp)
-      let syncedCount = 0;
-      if (missingOnSheet.length > 0) {
-        for (const o of missingOnSheet) {
-          const filePayload = o.evidence && o.evidence.fileData && o.evidence.fileData.includes(",")
-            ? { name: o.evidence.fileName || `${o.id}.png`, type: o.evidence.fileType || "image/png", base64: o.evidence.fileData.split(",")[1] }
-            : null;
-          const resp = await apiPost({ action: "uploadEvidence", officer: o, filePayload });
-          if (resp && resp.ok) {
-            if (resp.fileUrl) o.evidence.fileUrl = resp.fileUrl;
-            syncedCount++;
-          }
-        }
-        saveState();
-      }
-
-      let syncedUmCount = 0;
-      if (missingUnmatched.length > 0) {
-        for (const item of missingUnmatched) {
-          const filePayload = item.fileData && item.fileData.includes(",")
-            ? { name: item.fileName || `${item.id}.png`, type: item.fileType || "image/png", base64: item.fileData.split(",")[1] }
-            : null;
-          const resp = await apiPost({ action: "addUnmatched", item, filePayload });
-          if (resp && resp.ok) {
-            if (resp.fileUrl) item.fileUrl = resp.fileUrl;
-            syncedUmCount++;
-          }
-        }
-        saveUnmatchedQueue();
-      }
-
-      if (syncedCount > 0 || syncedUmCount > 0) {
-        renderAll();
-        showToast(`Đã tự động đồng bộ bù ${syncedCount} minh chứng đã khớp và ${syncedUmCount} hồ sơ chờ duyệt lên Google Sheets!`, "success");
-      } else if (notify) {
+      if (notify) {
         const msg = data.officers && data.officers.length === 0
           ? "Kết nối thành công! Sheet đang trống — hãy nhấn 'Đẩy dữ liệu hiện tại lên Sheet' để khởi tạo."
           : `Đã đồng bộ ${state.officers.length} cán bộ từ Google Sheets.`;
@@ -960,38 +908,45 @@
   }
 
   function renderBarChart(list) {
-    const W = 520, H = 240, padL = 42, padR = 16, padT = 18, padB = 46;
+    const W = 520, H = 240, padL = 42, padR = 16, padT = 24, padB = 46;
     const innerW = W - padL - padR;
     const innerH = H - padT - padB;
     const slotW = innerW / BLOCKS.length;
 
     const bars = BLOCKS.map((blk, i) => {
       const members = list.filter((o) => o.blockId === blk.id);
-      const t = members.length || 1;
-      const appPct = Math.round((members.filter((o) => getOfficerStatus(o) === "approved").length / t) * 100);
-      const subPct = Math.round((members.filter((o) => o.evidence).length / t) * 100);
-      const vneidPct = Math.round((members.filter((o) => o.vneid).length / t) * 100);
+      const total = members.length;
+      const t = total || 1;
+      const approvedCount = members.filter((o) => getOfficerStatus(o) === "approved").length;
+      const pendingCount = members.filter((o) => {
+        const s = getOfficerStatus(o);
+        return s === "pending" || s === "rejected";
+      }).length;
+      const appPct = Math.round((approvedCount / t) * 100);
+      const penPct = Math.round((pendingCount / t) * 100);
 
       const cx = padL + i * slotW + slotW / 2;
-      const bw = 20;
+      const bw = 26;
+      const gap = 6;
       const h1 = (appPct / 100) * innerH;
-      const h2 = (subPct / 100) * innerH;
-      const h3 = (vneidPct / 100) * innerH;
+      const h2 = (penPct / 100) * innerH;
+      const x1 = cx - bw - gap / 2;
+      const x2 = cx + gap / 2;
 
       return `
         <g>
-          <rect x="${cx - bw * 1.5 - 3}" y="${padT + innerH - h1}" width="${bw}" height="${h1}" rx="3" fill="${blk.color}">
-            <title>${blk.name} — Đã duyệt GCN: ${appPct}%</title>
+          <rect x="${x1}" y="${padT + innerH - h1}" width="${bw}" height="${h1}" rx="4" fill="#047857">
+            <title>${blk.name} — Đã hoàn thành (duyệt GCN): ${approvedCount}/${total} (${appPct}%)</title>
           </rect>
-          <rect x="${cx - bw * 0.5}" y="${padT + innerH - h2}" width="${bw}" height="${h2}" rx="3" fill="${blk.color}" fill-opacity="0.45">
-            <title>${blk.name} — Đã gửi GCN: ${subPct}%</title>
+          <text x="${x1 + bw / 2}" y="${padT + innerH - h1 - 6}" text-anchor="middle" font-size="11" font-weight="700" fill="${appPct > 0 ? "#047857" : "#94a3b8"}">${appPct}%</text>
+
+          <rect x="${x2}" y="${padT + innerH - h2}" width="${bw}" height="${h2}" rx="4" fill="#f59e0b">
+            <title>${blk.name} — Chờ duyệt / cần bổ sung: ${pendingCount}/${total} (${penPct}%)</title>
           </rect>
-          <rect x="${cx + bw * 0.5 + 3}" y="${padT + innerH - h3}" width="${bw}" height="${h3}" rx="3" fill="#cbd5e1">
-            <title>${blk.name} — Xác thực VNeID: ${vneidPct}%</title>
-          </rect>
-          <text x="${cx}" y="${padT + innerH - Math.max(h1, h2, h3) - 6}" text-anchor="middle" font-size="11" font-weight="700" fill="${blk.color}">${appPct}%</text>
+          <text x="${x2 + bw / 2}" y="${padT + innerH - h2 - 6}" text-anchor="middle" font-size="11" font-weight="700" fill="${penPct > 0 ? "#b45309" : "#94a3b8"}">${penPct}%</text>
+
           <text x="${cx}" y="${H - 22}" text-anchor="middle" font-size="11.5" font-weight="700" fill="#0f172a">${blk.name}</text>
-          <text x="${cx}" y="${H - 8}" text-anchor="middle" font-size="10" fill="#64748b">${blk.batch}</text>
+          <text x="${cx}" y="${H - 8}" text-anchor="middle" font-size="10" fill="#64748b">${blk.batch} (${total} CB)</text>
         </g>
       `;
     }).join("");
@@ -1009,10 +964,9 @@
         ${gridLines}
         ${bars}
       </svg>
-      <div style="display:flex;gap:16px;justify-content:center;flex-wrap:wrap;margin-top:8px;font-size:12px;color:#475569;">
-        <span style="display:inline-flex;align-items:center;gap:6px;"><i style="width:10px;height:10px;border-radius:2px;background:#334155;display:inline-block;"></i>Đã duyệt GCN</span>
-        <span style="display:inline-flex;align-items:center;gap:6px;"><i style="width:10px;height:10px;border-radius:2px;background:#94a3b8;display:inline-block;"></i>Đã gửi minh chứng</span>
-        <span style="display:inline-flex;align-items:center;gap:6px;"><i style="width:10px;height:10px;border-radius:2px;background:#cbd5e1;display:inline-block;"></i>Đã xác thực VNeID</span>
+      <div style="display:flex;gap:18px;justify-content:center;flex-wrap:wrap;margin-top:8px;font-size:12px;color:#475569;">
+        <span style="display:inline-flex;align-items:center;gap:6px;"><i style="width:10px;height:10px;border-radius:2px;background:#047857;display:inline-block;"></i>Đã hoàn thành (duyệt GCN)</span>
+        <span style="display:inline-flex;align-items:center;gap:6px;"><i style="width:10px;height:10px;border-radius:2px;background:#f59e0b;display:inline-block;"></i>Chờ duyệt / cần bổ sung</span>
       </div>
     `;
   }
