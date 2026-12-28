@@ -1,0 +1,647 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Theo dõi tiến độ học tập cấp xã/phường — Kế hoạch 129-KH/TU</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='5' fill='%23b91c1c'/%3E%3Cpath d='M12 4L5 7.5v4.5c0 4.2 3 8.1 7 9 4-.9 7-4.8 7-9V7.5L12 4z' fill='none' stroke='%23fff' stroke-width='2'/%3E%3Cpath d='M9 12l2 2 4-4' fill='none' stroke='%23fff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
+  <meta name="description" content="Hệ thống quản lý cán bộ xã, phường theo dõi tiến độ Chương trình cập nhật kiến thức, kỹ năng về KH, CN, ĐMST và CĐS theo Kế hoạch số 129-KH/TU của Tỉnh ủy Quảng Trị." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Sidebar Navigation -->
+    <aside class="sidebar" id="sidebar" aria-label="Điều hướng chính">
+      <div class="sidebar-brand">
+        <div class="brand-emblem" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 2L3 7v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V7l-9-5z"/>
+            <path d="M9 12l2 2 4-4"/>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <span class="brand-title">Bình dân học vụ số</span>
+          <span class="brand-subtitle">Cấp xã/phường • KH 129-KH/TU</span>
+        </div>
+        <button class="icon-btn sidebar-close" id="sidebarClose" aria-label="Đóng menu">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+
+      <div class="sidebar-unit-card">
+        <div class="unit-label">Đơn vị triển khai</div>
+        <div class="unit-name" id="sidebarUnitName">Đảng ủy - UBND Phường Đông Lương</div>
+        <div class="unit-meta">Tỉnh Quảng Trị • 04 khối trục</div>
+      </div>
+
+      <nav class="sidebar-nav">
+        <button class="nav-item active" data-view="dashboard" id="nav-dashboard">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></svg>
+          <span>Tổng quan tiến độ</span>
+        </button>
+        <button class="nav-item" data-view="officers" id="nav-officers">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+          <span>Danh sách cán bộ</span>
+          <span class="nav-badge" id="badgeTotalOfficers">48</span>
+        </button>
+        <button class="nav-item" data-view="evidence" id="nav-evidence">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="M9 15l2 2 4-4"/></svg>
+          <span>Cập nhật minh chứng</span>
+          <span class="nav-badge badge-warning" id="badgePendingEvidence">0</span>
+        </button>
+        <button class="nav-item" data-view="focal" id="nav-focal">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 11l-3 3-1.5-1.5"/></svg>
+          <span>Đầu mối 04 khối</span>
+        </button>
+        <button class="nav-item" data-view="plan" id="nav-plan">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+          <span>Lộ trình KH 129-KH/TU</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <a href="https://cbcc.binhdanhocvuso.gov.vn" target="_blank" rel="noopener noreferrer" class="platform-link">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+          <span>Nền tảng học trực tuyến</span>
+        </a>
+        <div class="sidebar-note">
+          Dữ liệu lưu cục bộ trên trình duyệt. Khuyến nghị xuất báo cáo CSV định kỳ.
+        </div>
+      </div>
+    </aside>
+
+    <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
+
+    <!-- Main Content -->
+    <div class="main-wrapper">
+      <!-- Top Header -->
+      <header class="topbar">
+        <div class="topbar-left">
+          <button class="icon-btn menu-toggle" id="menuToggle" aria-label="Mở menu">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+          </button>
+          <div>
+            <h1 class="page-title" id="pageTitle">Tổng quan tiến độ học tập</h1>
+            <p class="page-subtitle" id="pageSubtitle">Theo dõi thực hiện Kế hoạch số 129-KH/TU ngày 18/12/2026 của Tỉnh ủy Quảng Trị</p>
+          </div>
+        </div>
+
+        <div class="topbar-right">
+          <div class="role-switcher-wrap">
+            <label for="roleSwitcher" class="role-label">Vai trò đang xem:</label>
+            <select id="roleSwitcher" class="role-select" aria-label="Chọn vai trò người dùng">
+              <option value="admin">Ban Chỉ Đạo / Quản trị chung</option>
+              <option value="dang">Đầu mối Khối Đảng (Đợt 3)</option>
+              <option value="hdnd">Đầu mối Khối HĐND (Đợt 1)</option>
+              <option value="ubnd">Đầu mối Khối UBND (Đợt 4c)</option>
+              <option value="mttq">Đầu mối Khối UBMTTQVN (Đợt 2)</option>
+            </select>
+          </div>
+          <button class="btn btn-outline btn-sm" id="btnExportReport" title="Xuất báo cáo tiến độ CSV">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            <span class="hide-sm">Xuất CSV</span>
+          </button>
+          <button class="btn btn-outline btn-sm" id="btnPrint" title="In báo cáo">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+            <span class="hide-sm">In</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- Active Role Banner -->
+      <div class="role-banner" id="roleBanner" hidden>
+        <div class="role-banner-info">
+          <span class="role-banner-dot" id="roleBannerDot"></span>
+          <span id="roleBannerText">Đang làm việc với tư cách đầu mối...</span>
+        </div>
+        <button class="btn btn-sm btn-primary" id="btnQuickUploadBanner">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+          Tải lên minh chứng mới
+        </button>
+      </div>
+
+      <!-- Views Container -->
+      <main class="content-area">
+        <!-- VIEW 1: DASHBOARD -->
+        <section class="view active" id="view-dashboard" aria-label="Tổng quan tiến độ">
+          <!-- KPI Grid -->
+          <div class="kpi-grid" id="kpiGrid">
+            <!-- Rendered by JS -->
+          </div>
+
+          <!-- 4 Block Cards -->
+          <div class="section-header">
+            <div>
+              <h2 class="section-title">Tiến độ theo 04 khối (trục) cấp xã/phường</h2>
+              <p class="section-desc">Mỗi khối do 01 cán bộ đầu mối (Nhóm trưởng) phụ trách theo dõi và cập nhật giấy chứng nhận</p>
+            </div>
+          </div>
+          <div class="blocks-grid" id="blocksGrid">
+            <!-- Rendered by JS -->
+          </div>
+
+          <!-- Analytics Row -->
+          <div class="analytics-grid">
+            <div class="card">
+              <div class="card-header">
+                <h3 class="card-title">So sánh tiến độ &amp; tỷ lệ minh chứng</h3>
+                <span class="card-tag">Theo khối</span>
+              </div>
+              <div class="card-body" id="barChartContainer">
+                <!-- SVG Bar Chart -->
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <h3 class="card-title">Cơ cấu trạng thái học tập</h3>
+                <span class="card-tag">Toàn đơn vị</span>
+              </div>
+              <div class="card-body donut-layout" id="donutChartContainer">
+                <!-- SVG Donut Chart -->
+              </div>
+            </div>
+          </div>
+
+          <!-- Secondary Row: Roles + Recent Activity -->
+          <div class="analytics-grid analytics-grid-wide">
+            <div class="card">
+              <div class="card-header">
+                <h3 class="card-title">Minh chứng mới cập nhật &amp; cần xử lý</h3>
+                <button class="link-btn" data-goto="evidence">Xem tất cả →</button>
+              </div>
+              <div class="card-body p-0">
+                <div class="table-wrap">
+                  <table class="data-table compact">
+                    <thead>
+                      <tr>
+                        <th>Cán bộ</th>
+                        <th>Khối</th>
+                        <th>Điểm / Thời lượng</th>
+                        <th>Trạng thái</th>
+                        <th>Ngày cập nhật</th>
+                        <th>Thao tác</th>
+                      </tr>
+                    </thead>
+                    <tbody id="recentEvidenceBody">
+                      <!-- Rendered by JS -->
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <h3 class="card-title">Kiểm soát chất lượng (04 lớp)</h3>
+                <span class="card-tag">KH 129-KH/TU</span>
+              </div>
+              <div class="card-body" id="qualityLayersContainer">
+                <!-- Rendered by JS -->
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW 2: OFFICERS -->
+        <section class="view" id="view-officers" aria-label="Danh sách cán bộ">
+          <div class="toolbar card">
+            <div class="toolbar-row">
+              <div class="search-box">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                <input type="text" id="officerSearch" placeholder="Tìm theo họ tên, chức vụ, đơn vị..." />
+              </div>
+              <select id="filterBlock" class="filter-select" aria-label="Lọc theo khối">
+                <option value="all">Tất cả 04 khối</option>
+                <option value="dang">Khối Đảng (Đợt 3)</option>
+                <option value="hdnd">Khối HĐND (Đợt 1)</option>
+                <option value="ubnd">Khối UBND (Đợt 4c)</option>
+                <option value="mttq">Khối UBMTTQVN (Đợt 2)</option>
+              </select>
+              <select id="filterStatus" class="filter-select" aria-label="Lọc theo trạng thái">
+                <option value="all">Tất cả trạng thái</option>
+                <option value="approved">Đã hoàn thành &amp; duyệt</option>
+                <option value="pending">Chờ duyệt minh chứng</option>
+                <option value="rejected">Cần bổ sung minh chứng</option>
+                <option value="learning">Đang học</option>
+                <option value="not_started">Chưa bắt đầu</option>
+              </select>
+              <select id="filterRole" class="filter-select" aria-label="Lọc theo vai trò cán bộ">
+                <option value="all">Mọi vai trò</option>
+                <option value="leader">Lãnh đạo, quản lý</option>
+                <option value="staff">Tham mưu, chuyên môn</option>
+              </select>
+              <button class="btn btn-primary btn-sm" id="btnAddOfficer">
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                Thêm cán bộ
+              </button>
+            </div>
+            <div class="toolbar-summary" id="officerFilterSummary">
+              Hiển thị 0 cán bộ
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>STT</th>
+                    <th>Họ và tên / Chức vụ</th>
+                    <th>Khối &amp; Vai trò</th>
+                    <th>VNeID</th>
+                    <th>Tiến độ video</th>
+                    <th>Thời lượng &amp; Điểm</th>
+                    <th>Minh chứng (GCN)</th>
+                    <th>Trạng thái</th>
+                    <th class="text-right">Thao tác</th>
+                  </tr>
+                </thead>
+                <tbody id="officersTableBody">
+                  <!-- Rendered by JS -->
+                </tbody>
+              </table>
+            </div>
+            <div class="empty-state" id="officersEmptyState" hidden>
+              Không tìm thấy cán bộ phù hợp với bộ lọc hiện tại.
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW 3: EVIDENCE -->
+        <section class="view" id="view-evidence" aria-label="Cập nhật minh chứng">
+          <div class="evidence-top-grid">
+            <div class="card focal-upload-card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">Cập nhật minh chứng (Giấy chứng nhận)</h2>
+                  <p class="section-desc">Đầu mối khối chọn cán bộ, tải ảnh/PDF giấy chứng nhận hoàn thành khóa học từ nền tảng Bình dân học vụ số</p>
+                </div>
+                <span class="card-tag" id="uploadScopeTag">Toàn đơn vị</span>
+              </div>
+              <div class="card-body">
+                <form id="evidenceForm" class="form-grid">
+                  <div class="form-group col-span-2">
+                    <label for="evOfficer">Chọn cán bộ <span class="req">*</span></label>
+                    <select id="evOfficer" required></select>
+                  </div>
+                  <div class="form-group">
+                    <label for="evCertCode">Số hiệu giấy chứng nhận <span class="req">*</span></label>
+                    <input type="text" id="evCertCode" placeholder="VD: BDHVS-QT-2026-0142" required />
+                  </div>
+                  <div class="form-group">
+                    <label for="evIssueDate">Ngày cấp chứng nhận <span class="req">*</span></label>
+                    <input type="date" id="evIssueDate" required />
+                  </div>
+                  <div class="form-group">
+                    <label for="evScore">Điểm cuối khóa (/100) <span class="req">*</span></label>
+                    <input type="number" id="evScore" min="0" max="100" step="0.5" placeholder="Yêu cầu ≥ 80" required />
+                    <small class="form-hint" id="evScoreHint">Theo KH 129-KH/TU: đạt tối thiểu 80/100 điểm.</small>
+                  </div>
+                  <div class="form-group">
+                    <label for="evDuration">Thời lượng học (phút) <span class="req">*</span></label>
+                    <input type="number" id="evDuration" min="0" max="600" placeholder="Cấp xã: 190 - 230 phút" required />
+                    <small class="form-hint">Cấp xã hoàn thành từ 190 đến 230 phút/luồng.</small>
+                  </div>
+                  <div class="form-group">
+                    <label for="evCommonVideos">Video phần chung (tối đa 11)</label>
+                    <input type="number" id="evCommonVideos" min="0" max="11" value="11" />
+                  </div>
+                  <div class="form-group">
+                    <label for="evSpecificVideos">Video phần riêng (tối đa 15)</label>
+                    <input type="number" id="evSpecificVideos" min="0" max="15" value="15" />
+                  </div>
+                  <div class="form-group col-span-2 checkboxes-row">
+                    <label class="checkbox-label">
+                      <input type="checkbox" id="evVneid" checked />
+                      <span>Đã xác thực danh tính qua tài khoản VNeID</span>
+                    </label>
+                    <label class="checkbox-label">
+                      <input type="checkbox" id="evPilot" />
+                      <span>Công nhận kết quả giai đoạn chạy thử (25/11 – 13/12/2026)</span>
+                    </label>
+                  </div>
+                  <div class="form-group col-span-2">
+                    <label for="evFile">Tệp minh chứng (Ảnh JPG/PNG hoặc PDF)</label>
+                    <div class="dropzone" id="evDropzone">
+                      <input type="file" id="evFile" accept="image/png,image/jpeg,image/webp,application/pdf" />
+                      <div class="dropzone-content" id="dropzoneText">
+                        <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                        <div><strong>Nhấn để chọn tệp</strong> hoặc kéo thả vào đây</div>
+                        <small>Hỗ trợ PNG, JPG, PDF (tối đa 2MB). Nếu không chọn tệp mới sẽ giữ tệp cũ hoặc tạo phiếu xác nhận điện tử.</small>
+                      </div>
+                      <div class="dropzone-preview" id="dropzonePreview" hidden></div>
+                    </div>
+                  </div>
+                  <div class="form-group col-span-2">
+                    <label for="evNote">Ghi chú của đầu mối</label>
+                    <textarea id="evNote" rows="2" placeholder="VD: Đã đối chiếu trên hệ thống cbcc.binhdanhocvuso.gov.vn..."></textarea>
+                  </div>
+                  <div class="form-actions col-span-2">
+                    <button type="reset" class="btn btn-outline" id="btnResetEvForm">Làm mới</button>
+                    <button type="submit" class="btn btn-primary">
+                      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
+                      Gửi / Cập nhật minh chứng
+                    </button>
+                  </div>
+                </form>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <h3 class="card-title">Thống kê hàng đợi minh chứng</h3>
+              </div>
+              <div class="card-body" id="evidenceQueueStats">
+                <!-- Rendered by JS -->
+              </div>
+            </div>
+          </div>
+
+          <div class="card mt-20">
+            <div class="card-header">
+              <div>
+                <h3 class="card-title">Danh sách hồ sơ minh chứng đã gửi</h3>
+                <p class="section-desc">Ban Chỉ Đạo thực hiện duyệt hoặc yêu cầu bổ sung; đầu mối theo dõi và cập nhật lại khi cần</p>
+              </div>
+              <div class="filter-inline">
+                <select id="evFilterBlock" class="filter-select" aria-label="Lọc minh chứng theo khối">
+                  <option value="all">Tất cả khối</option>
+                  <option value="dang">Khối Đảng</option>
+                  <option value="hdnd">Khối HĐND</option>
+                  <option value="ubnd">Khối UBND</option>
+                  <option value="mttq">Khối UBMTTQVN</option>
+                </select>
+                <select id="evFilterState" class="filter-select" aria-label="Lọc minh chứng theo trạng thái duyệt">
+                  <option value="all">Mọi trạng thái</option>
+                  <option value="pending">Chờ duyệt</option>
+                  <option value="approved">Đã duyệt</option>
+                  <option value="rejected">Cần bổ sung</option>
+                </select>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Cán bộ</th>
+                    <th>Khối</th>
+                    <th>Số hiệu GCN</th>
+                    <th>Điểm / Thời lượng</th>
+                    <th>Người gửi (Đầu mối)</th>
+                    <th>Trạng thái duyệt</th>
+                    <th class="text-right">Thao tác</th>
+                  </tr>
+                </thead>
+                <tbody id="evidenceListBody">
+                  <!-- Rendered by JS -->
+                </tbody>
+              </table>
+            </div>
+            <div class="empty-state" id="evidenceEmptyState" hidden>
+              Chưa có hồ sơ minh chứng nào trong bộ lọc này.
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW 4: FOCAL POINTS -->
+        <section class="view" id="view-focal" aria-label="Đầu mối 04 khối">
+          <div class="section-header">
+            <div>
+              <h2 class="section-title">Danh sách cán bộ đầu mối của 04 khối</h2>
+              <p class="section-desc">Theo Mục III.5 Kế hoạch số 129-KH/TU: mỗi khối bố trí 01 đầu mối phụ trách triển khai (Nhóm trưởng) cập nhật minh chứng và 01 đầu mối hỗ trợ kỹ thuật CNTT</p>
+            </div>
+            <div class="header-actions">
+              <button class="btn btn-outline btn-sm" id="btnExportFocal">
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                Xuất danh sách đầu mối
+              </button>
+              <button class="btn btn-outline btn-sm" id="btnResetDemoData" title="Khôi phục dữ liệu mẫu ban đầu">
+                Khôi phục dữ liệu mẫu
+              </button>
+            </div>
+          </div>
+          <div class="focal-grid" id="focalGrid">
+            <!-- Rendered by JS -->
+          </div>
+        </section>
+
+        <!-- VIEW 5: PLAN & TIMELINE -->
+        <section class="view" id="view-plan" aria-label="Lộ trình Kế hoạch 129-KH/TU">
+          <div class="plan-hero card">
+            <div class="plan-hero-body">
+              <div class="plan-badge">Kế hoạch số 129-KH/TU • Ngày 18/12/2026 • Tỉnh ủy Quảng Trị</div>
+              <h2 class="plan-hero-title">Chương trình cập nhật kiến thức, kỹ năng về khoa học, công nghệ, đổi mới sáng tạo và chuyển đổi số</h2>
+              <p class="plan-hero-desc">
+                Quán triệt Nghị quyết số 57-NQ/TW (22/12/2024) và Kế hoạch số 93-KH/BTCTW (14/12/2026) theo nguyên tắc thực chất:
+                <em>“Sản phẩm vận hành, dữ liệu kiểm chứng, người dùng thực tế, hiệu quả đo đếm được”</em>.
+              </p>
+              <div class="plan-meta-grid">
+                <div class="plan-meta-item">
+                  <span class="meta-k">Nền tảng học tập</span>
+                  <span class="meta-v"><a href="https://cbcc.binhdanhocvuso.gov.vn" target="_blank" rel="noopener noreferrer">cbcc.binhdanhocvuso.gov.vn</a></span>
+                </div>
+                <div class="plan-meta-item">
+                  <span class="meta-k">Xác thực đăng nhập</span>
+                  <span class="meta-v">Tài khoản định danh điện tử VNeID</span>
+                </div>
+                <div class="plan-meta-item">
+                  <span class="meta-k">Cấu trúc bài giảng</span>
+                  <span class="meta-v">11 video chung + 15 video riêng</span>
+                </div>
+                <div class="plan-meta-item">
+                  <span class="meta-k">Điều kiện hoàn thành (cấp xã)</span>
+                  <span class="meta-v">190 – 230 phút • Điểm ≥ 80/100</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="section-header mt-24">
+            <div>
+              <h2 class="section-title">Lộ trình phân luồng triển khai cấp xã/phường</h2>
+              <p class="section-desc">Từ ngày 14/12/2026 đến ngày 31/05/2027 (bao gồm cả đợt chạy thử trước đó)</p>
+            </div>
+          </div>
+
+          <div class="timeline-card card">
+            <div class="timeline" id="planTimeline">
+              <!-- Rendered by JS -->
+            </div>
+          </div>
+
+          <div class="analytics-grid mt-20">
+            <div class="card">
+              <div class="card-header">
+                <h3 class="card-title">04 lớp giám sát chất lượng học tập</h3>
+              </div>
+              <div class="card-body">
+                <ol class="numbered-list">
+                  <li><strong>Xác thực danh tính qua VNeID:</strong> Đảm bảo đúng người học, chống học hộ, mượn tài khoản.</li>
+                  <li><strong>Giám sát quá trình học:</strong> Ghi nhận thời lượng xem video thực tế (11 video chung + 15 video thực hành).</li>
+                  <li><strong>Kiểm tra đánh giá:</strong> Bài kiểm tra cuối khóa đạt tối thiểu 80/100 điểm mới đủ điều kiện cấp giấy chứng nhận.</li>
+                  <li><strong>Phát hiện bất thường &amp; đối chiếu tiến bộ:</strong> Kiểm tra, xác minh cảnh báo bất thường do hệ thống ghi nhận.</li>
+                </ol>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <h3 class="card-title">Trách nhiệm cán bộ đầu mối xã/phường</h3>
+              </div>
+              <div class="card-body">
+                <ul class="bullet-list">
+                  <li>Chỉ định <strong>01 cán bộ đầu mối (Nhóm trưởng)</strong> cho mỗi khối: Đảng, HĐND, UBND, UBMTTQVN.</li>
+                  <li>Bố trí <strong>01 đầu mối hỗ trợ kỹ thuật</strong> (có kỹ năng CNTT) hỗ trợ xác thực VNeID và xử lý lỗi.</li>
+                  <li>Thường xuyên theo dõi, đôn đốc lịch học luân phiên không ảnh hưởng nhiệm vụ chuyên môn.</li>
+                  <li>Thu thập, kiểm tra và <strong>cập nhật minh chứng (giấy chứng nhận)</strong> lên hệ thống để Ban Chỉ Đạo xác nhận.</li>
+                  <li>Lưu trữ thông tin đầu mối đầy đủ: Họ tên, CCCD, chức vụ, cơ quan, SĐT, phân công nhiệm vụ.</li>
+                </ul>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- Modal: Add / Edit Officer -->
+  <div class="modal" id="officerModal" aria-hidden="true" role="dialog" aria-labelledby="officerModalTitle">
+    <div class="modal-backdrop" data-close-modal="officerModal"></div>
+    <div class="modal-panel">
+      <div class="modal-header">
+        <h3 class="modal-title" id="officerModalTitle">Thêm cán bộ mới</h3>
+        <button class="icon-btn" data-close-modal="officerModal" aria-label="Đóng">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <form id="officerForm" class="modal-body form-grid">
+        <input type="hidden" id="offId" />
+        <div class="form-group col-span-2">
+          <label for="offName">Họ và tên <span class="req">*</span></label>
+          <input type="text" id="offName" required placeholder="VD: Nguyễn Văn Minh" />
+        </div>
+        <div class="form-group">
+          <label for="offBlock">Khối (trục) <span class="req">*</span></label>
+          <select id="offBlock" required>
+            <option value="dang">Khối Đảng (Đợt 3)</option>
+            <option value="hdnd">Khối HĐND (Đợt 1)</option>
+            <option value="ubnd">Khối UBND (Đợt 4c)</option>
+            <option value="mttq">Khối UBMTTQVN (Đợt 2)</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="offRole">Vai trò <span class="req">*</span></label>
+          <select id="offRole" required>
+            <option value="leader">Cán bộ lãnh đạo, quản lý</option>
+            <option value="staff">Cán bộ tham mưu, chuyên môn</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="offPosition">Chức vụ <span class="req">*</span></label>
+          <input type="text" id="offPosition" required placeholder="VD: Công chức Văn phòng" />
+        </div>
+        <div class="form-group">
+          <label for="offPhone">Số điện thoại</label>
+          <input type="text" id="offPhone" placeholder="VD: 0912345678" />
+        </div>
+        <div class="form-group">
+          <label for="offCommonVideos">Video chung (0–11)</label>
+          <input type="number" id="offCommonVideos" min="0" max="11" value="0" />
+        </div>
+        <div class="form-group">
+          <label for="offSpecificVideos">Video riêng (0–15)</label>
+          <input type="number" id="offSpecificVideos" min="0" max="15" value="0" />
+        </div>
+        <div class="form-group col-span-2">
+          <label class="checkbox-label">
+            <input type="checkbox" id="offVneid" />
+            <span>Đã xác thực VNeID trên nền tảng học tập</span>
+          </label>
+        </div>
+        <div class="modal-footer col-span-2">
+          <button type="button" class="btn btn-outline" data-close-modal="officerModal">Hủy</button>
+          <button type="submit" class="btn btn-primary">Lưu thông tin</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal: Edit Focal Point -->
+  <div class="modal" id="focalModal" aria-hidden="true" role="dialog" aria-labelledby="focalModalTitle">
+    <div class="modal-backdrop" data-close-modal="focalModal"></div>
+    <div class="modal-panel">
+      <div class="modal-header">
+        <h3 class="modal-title" id="focalModalTitle">Cập nhật thông tin đầu mối</h3>
+        <button class="icon-btn" data-close-modal="focalModal" aria-label="Đóng">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <form id="focalForm" class="modal-body form-grid">
+        <input type="hidden" id="focBlockId" />
+        <div class="form-group col-span-2">
+          <label for="focName">Họ và tên đầu mối chính (Nhóm trưởng) <span class="req">*</span></label>
+          <input type="text" id="focName" required />
+        </div>
+        <div class="form-group">
+          <label for="focCccd">Số CCCD <span class="req">*</span></label>
+          <input type="text" id="focCccd" required class="mono" />
+        </div>
+        <div class="form-group">
+          <label for="focPhone">Số điện thoại liên hệ <span class="req">*</span></label>
+          <input type="text" id="focPhone" required class="mono" />
+        </div>
+        <div class="form-group">
+          <label for="focPosition">Chức vụ <span class="req">*</span></label>
+          <input type="text" id="focPosition" required />
+        </div>
+        <div class="form-group">
+          <label for="focOrg">Cơ quan công tác <span class="req">*</span></label>
+          <input type="text" id="focOrg" required />
+        </div>
+        <div class="form-group col-span-2">
+          <label for="focTask">Phân công nhiệm vụ đầu mối</label>
+          <input type="text" id="focTask" />
+        </div>
+        <div class="form-group">
+          <label for="focTechName">Đầu mối hỗ trợ kỹ thuật CNTT</label>
+          <input type="text" id="focTechName" />
+        </div>
+        <div class="form-group">
+          <label for="focTechPhone">SĐT đầu mối kỹ thuật</label>
+          <input type="text" id="focTechPhone" class="mono" />
+        </div>
+        <div class="modal-footer col-span-2">
+          <button type="button" class="btn btn-outline" data-close-modal="focalModal">Hủy</button>
+          <button type="submit" class="btn btn-primary">Lưu đầu mối</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal: Certificate / Evidence Preview -->
+  <div class="modal" id="previewModal" aria-hidden="true" role="dialog" aria-labelledby="previewModalTitle">
+    <div class="modal-backdrop" data-close-modal="previewModal"></div>
+    <div class="modal-panel modal-lg">
+      <div class="modal-header">
+        <h3 class="modal-title" id="previewModalTitle">Hồ sơ minh chứng</h3>
+        <button class="icon-btn" data-close-modal="previewModal" aria-label="Đóng">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div class="modal-body" id="previewModalBody">
+        <!-- Rendered by JS -->
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div class="toast-container" id="toastContainer" aria-live="polite"></div>
+
+  <script src="data.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

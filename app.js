@@ -1,0 +1,1346 @@
+/* ==========================================================================
+   Logic ứng dụng Dashboard theo dõi tiến độ học tập — KH 129-KH/TU
+   ========================================================================== */
+
+(() => {
+  "use strict";
+
+  const STORAGE_KEY = "kh129_dashboard_state_v1";
+
+  const state = {
+    officers: [],
+    focalPoints: {},
+    currentRole: "admin", // 'admin' | 'dang' | 'hdnd' | 'ubnd' | 'mttq'
+    currentView: "dashboard",
+    uploadedFile: null, // { name, type, dataUrl }
+  };
+
+  // ---------- Storage ----------
+  function loadState() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed.officers) && parsed.focalPoints) {
+          state.officers = parsed.officers;
+          state.focalPoints = parsed.focalPoints;
+          return;
+        }
+      }
+    } catch (e) {
+      console.warn("Không thể đọc dữ liệu localStorage, dùng dữ liệu mẫu:", e);
+    }
+    resetToDemoData(false);
+  }
+
+  function saveState() {
+    try {
+      localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify({
+          officers: state.officers,
+          focalPoints: state.focalPoints,
+        })
+      );
+    } catch (e) {
+      showToast("Bộ nhớ trình duyệt đầy khi lưu tệp lớn. Hãy dùng ảnh nhẹ hơn (< 1MB).", "error");
+    }
+  }
+
+  function resetToDemoData(notify = true) {
+    state.officers = generateInitialOfficers();
+    state.focalPoints = JSON.parse(JSON.stringify(INITIAL_FOCAL_POINTS));
+    saveState();
+    if (notify) {
+      renderAll();
+      showToast("Đã khôi phục dữ liệu mẫu (48 cán bộ, 04 khối).", "success");
+    }
+  }
+
+  // ---------- Derived Status Helpers ----------
+  function getOfficerStatus(o) {
+    if (o.evidence) {
+      if (o.evidence.reviewState === "approved") return "approved";
+      if (o.evidence.reviewState === "pending") return "pending";
+      if (o.evidence.reviewState === "rejected") return "rejected";
+    }
+    const totalVideos = (Number(o.commonVideos) || 0) + (Number(o.specificVideos) || 0);
+    if (totalVideos > 0 || o.vneid) {
+      return totalVideos > 0 ? "learning" : "not_started";
+    }
+    return "not_started";
+  }
+
+  function getStatusMeta(status) {
+    switch (status) {
+      case "approved":
+        return { label: "Đã duyệt GCN", badge: "badge-success", color: "#047857" };
+      case "pending":
+        return { label: "Chờ duyệt GCN", badge: "badge-warning", color: "#f59e0b" };
+      case "rejected":
+        return { label: "Cần bổ sung", badge: "badge-danger", color: "#be123c" };
+      case "learning":
+        return { label: "Đang học", badge: "badge-info", color: "#2563eb" };
+      default:
+        return { label: "Chưa bắt đầu", badge: "badge-neutral", color: "#94a3b8" };
+    }
+  }
+
+  function getVideoPct(o) {
+    const done = (Number(o.commonVideos) || 0) + (Number(o.specificVideos) || 0);
+    return Math.min(100, Math.round((done / 26) * 100));
+  }
+
+  function formatDateVN(iso) {
+    if (!iso) return "—";
+    const parts = String(iso).split("-");
+    if (parts.length !== 3) return iso;
+    return `${parts[2]}/${parts[1]}/${parts[0]}`;
+  }
+
+  function getInitials(name) {
+    const parts = String(name || "").trim().split(/\s+/);
+    if (!parts.length) return "?";
+    if (parts.length === 1) return parts[0][0].toUpperCase();
+    return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+  }
+
+  function esc(str) {
+    return String(str ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  // ---------- Toast ----------
+  function showToast(msg, type = "info") {
+    const container = document.getElementById("toastContainer");
+    const el = document.createElement("div");
+    el.className = `toast ${type === "success" ? "toast-success" : type === "error" ? "toast-error" : ""}`;
+    el.textContent = msg;
+    container.appendChild(el);
+    setTimeout(() => {
+      el.style.opacity = "0";
+      el.style.transition = "opacity 0.25s ease";
+      setTimeout(() => el.remove(), 250);
+    }, 3200);
+  }
+
+  // ---------- Navigation & Role ----------
+  const VIEW_TITLES = {
+    dashboard: ["Tổng quan tiến độ học tập", "Theo dõi thực hiện Kế hoạch số 129-KH/TU ngày 18/12/2026 của Tỉnh ủy Quảng Trị"],
+    officers: ["Danh sách cán bộ xã/phường", "Quản lý tiến độ video, xác thực VNeID và hồ sơ minh chứng theo 04 khối"],
+    evidence: ["Cập nhật & duyệt minh chứng", "Mỗi khối (Đảng, HĐND, UBND, UBMTTQVN) có 01 đầu mối chịu trách nhiệm tải giấy chứng nhận"],
+    focal: ["Danh sách đầu mối 04 khối", "Thông tin cán bộ đầu mối triển khai (Nhóm trưởng) và hỗ trợ kỹ thuật CNTT"],
+    plan: ["Lộ trình Kế hoạch 129-KH/TU", "Thời gian phân luồng triển khai cấp xã và 04 lớp giám sát chất lượng"],
+  };
+
+  function switchView(viewId) {
+    state.currentView = viewId;
+    document.querySelectorAll(".view").forEach((v) => v.classList.remove("active"));
+    const target = document.getElementById(`view-${viewId}`);
+    if (target) target.classList.add("active");
+
+    document.querySelectorAll(".nav-item").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.view === viewId);
+    });
+
+    const [title, sub] = VIEW_TITLES[viewId] || VIEW_TITLES.dashboard;
+    document.getElementById("pageTitle").textContent = title;
+    document.getElementById("pageSubtitle").textContent = sub;
+
+    // Close mobile sidebar
+    document.getElementById("sidebar").classList.remove("open");
+    document.getElementById("sidebarBackdrop").classList.remove("open");
+
+    renderCurrentView();
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  function applyRoleBanner() {
+    const banner = document.getElementById("roleBanner");
+    const dot = document.getElementById("roleBannerDot");
+    const text = document.getElementById("roleBannerText");
+    const scopeTag = document.getElementById("uploadScopeTag");
+
+    if (state.currentRole === "admin") {
+      banner.hidden = true;
+      if (scopeTag) scopeTag.textContent = "Ban Chỉ Đạo (Toàn đơn vị)";
+    } else {
+      const blk = BLOCK_MAP[state.currentRole];
+      const fp = state.focalPoints[state.currentRole];
+      banner.hidden = false;
+      banner.style.background = blk.soft;
+      banner.style.borderBottomColor = blk.color + "33";
+      dot.style.background = blk.color;
+      text.innerHTML = `Đang làm việc với tư cách <strong>Đầu mối ${esc(blk.name)} (${esc(blk.batch)})</strong> — Ông/Bà <strong>${esc(fp.name)}</strong> (${esc(fp.position)}). Chỉ thao tác cập nhật minh chứng cho cán bộ thuộc khối này.`;
+      if (scopeTag) scopeTag.textContent = `Phạm vi: ${blk.name}`;
+    }
+  }
+
+  // ---------- Render All ----------
+  function renderAll() {
+    updateSidebarBadges();
+    applyRoleBanner();
+    renderCurrentView();
+  }
+
+  function renderCurrentView() {
+    switch (state.currentView) {
+      case "dashboard":
+        renderDashboard();
+        break;
+      case "officers":
+        renderOfficersTable();
+        break;
+      case "evidence":
+        renderEvidenceView();
+        break;
+      case "focal":
+        renderFocalPoints();
+        break;
+      case "plan":
+        renderPlanTimeline();
+        break;
+    }
+  }
+
+  function updateSidebarBadges() {
+    const total = state.officers.length;
+    const pending = state.officers.filter((o) => getOfficerStatus(o) === "pending").length;
+    document.getElementById("badgeTotalOfficers").textContent = total;
+    const pBadge = document.getElementById("badgePendingEvidence");
+    pBadge.textContent = pending;
+    pBadge.style.display = pending > 0 ? "inline-block" : "none";
+  }
+
+  // ---------- VIEW 1: DASHBOARD ----------
+  function renderDashboard() {
+    const list = state.officers;
+    const total = list.length;
+    const approved = list.filter((o) => getOfficerStatus(o) === "approved").length;
+    const pending = list.filter((o) => getOfficerStatus(o) === "pending").length;
+    const rejected = list.filter((o) => getOfficerStatus(o) === "rejected").length;
+    const learning = list.filter((o) => getOfficerStatus(o) === "learning").length;
+    const notStarted = list.filter((o) => getOfficerStatus(o) === "not_started").length;
+    const vneidCount = list.filter((o) => o.vneid).length;
+
+    const scored = list.filter((o) => o.evidence && Number(o.evidence.score) > 0);
+    const avgScore = scored.length
+      ? (scored.reduce((s, o) => s + Number(o.evidence.score), 0) / scored.length).toFixed(1)
+      : "—";
+    const approvedPct = total ? Math.round((approved / total) * 100) : 0;
+    const vneidPct = total ? Math.round((vneidCount / total) * 100) : 0;
+
+    // KPI Cards
+    document.getElementById("kpiGrid").innerHTML = `
+      <div class="kpi-card">
+        <div class="kpi-top">
+          <span class="kpi-label">Tổng số cán bộ xã/phường</span>
+          <span class="kpi-icon" style="background:#eff6ff;color:#1d4ed8;">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+          </span>
+        </div>
+        <div class="kpi-value">${total}</div>
+        <div class="kpi-sub">
+          <span class="kpi-pill" style="background:#eff6ff;color:#1d4ed8;">${vneidPct}%</span>
+          đã xác thực VNeID (${vneidCount}/${total})
+        </div>
+      </div>
+
+      <div class="kpi-card">
+        <div class="kpi-top">
+          <span class="kpi-label">Hoàn thành &amp; đã duyệt GCN</span>
+          <span class="kpi-icon" style="background:#ecfdf5;color:#047857;">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+          </span>
+        </div>
+        <div class="kpi-value">${approved}<span style="font-size:16px;font-weight:600;color:#64748b;">/${total}</span></div>
+        <div class="kpi-sub">
+          <span class="kpi-pill" style="background:#ecfdf5;color:#047857;">${approvedPct}%</span>
+          đạt yêu cầu KH 129-KH/TU
+        </div>
+      </div>
+
+      <div class="kpi-card">
+        <div class="kpi-top">
+          <span class="kpi-label">Minh chứng chờ duyệt</span>
+          <span class="kpi-icon" style="background:#fffbeb;color:#b45309;">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+          </span>
+        </div>
+        <div class="kpi-value">${pending}</div>
+        <div class="kpi-sub">
+          ${rejected > 0
+            ? `<span class="kpi-pill" style="background:#fff1f2;color:#be123c;">${rejected} cần bổ sung</span> cần đầu mối cập nhật lại`
+            : "Tất cả hồ sơ gửi lên đều đạt chuẩn"}
+        </div>
+      </div>
+
+      <div class="kpi-card">
+        <div class="kpi-top">
+          <span class="kpi-label">Điểm cuối khóa trung bình</span>
+          <span class="kpi-icon" style="background:#fef2f2;color:#b91c1c;">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+          </span>
+        </div>
+        <div class="kpi-value">${avgScore}<span style="font-size:16px;font-weight:600;color:#64748b;">/100</span></div>
+        <div class="kpi-sub">
+          Ngưỡng đạt theo kế hoạch: <strong>≥ 80 điểm</strong>
+        </div>
+      </div>
+    `;
+
+    // 4 Block Cards
+    const blocksGrid = document.getElementById("blocksGrid");
+    blocksGrid.innerHTML = BLOCKS.map((blk) => {
+      const members = list.filter((o) => o.blockId === blk.id);
+      const bTotal = members.length;
+      const bApproved = members.filter((o) => getOfficerStatus(o) === "approved").length;
+      const bPending = members.filter((o) => getOfficerStatus(o) === "pending").length;
+      const bPct = bTotal ? Math.round((bApproved / bTotal) * 100) : 0;
+      const fp = state.focalPoints[blk.id];
+
+      return `
+        <div class="block-card" style="--block-color:${blk.color};--block-soft:${blk.soft};" data-jump-block="${blk.id}" title="Nhấn để xem danh sách cán bộ ${esc(blk.name)}">
+          <div class="block-head">
+            <div>
+              <h3 class="block-name">${esc(blk.name)}</h3>
+              <span class="block-batch">${esc(blk.batch)} • ${esc(blk.durationText)}</span>
+            </div>
+            <div class="block-pct">${bPct}%</div>
+          </div>
+          <div class="progress-track">
+            <div class="progress-fill" style="width:${bPct}%;"></div>
+          </div>
+          <div class="block-stats">
+            <span>Đã duyệt: <strong>${bApproved}/${bTotal}</strong></span>
+            <span>Chờ duyệt: <strong>${bPending}</strong></span>
+          </div>
+          <div class="block-focal">
+            <span>Đầu mối: <strong>${esc(fp.name)}</strong></span>
+            <span class="block-deadline">Hạn cấp xã: <strong>${esc(blk.deadline)}</strong></span>
+          </div>
+        </div>
+      `;
+    }).join("");
+
+    blocksGrid.querySelectorAll(".block-card").forEach((card) => {
+      card.addEventListener("click", () => {
+        document.getElementById("filterBlock").value = card.dataset.jumpBlock;
+        document.getElementById("filterStatus").value = "all";
+        switchView("officers");
+      });
+    });
+
+    // Bar Chart (SVG)
+    renderBarChart(list);
+
+    // Donut Chart (SVG)
+    renderDonutChart({ approved, pending, rejected, learning, notStarted, total });
+
+    // Recent Evidence Table
+    const evOfficers = list
+      .filter((o) => o.evidence)
+      .sort((a, b) => (b.evidence.submittedAt || "").localeCompare(a.evidence.submittedAt || ""))
+      .slice(0, 6);
+
+    const tbody = document.getElementById("recentEvidenceBody");
+    if (!evOfficers.length) {
+      tbody.innerHTML = `<tr><td colspan="6" class="text-muted" style="text-align:center;padding:24px;">Chưa có minh chứng nào được gửi.</td></tr>`;
+    } else {
+      tbody.innerHTML = evOfficers.map((o) => {
+        const blk = BLOCK_MAP[o.blockId];
+        const st = getStatusMeta(getOfficerStatus(o));
+        return `
+          <tr>
+            <td>
+              <div class="cell-primary">${esc(o.name)}</div>
+              <div class="cell-secondary">${esc(o.position)}</div>
+            </td>
+            <td><span class="badge badge-${blk.id}">${esc(blk.name)}</span></td>
+            <td>
+              <div class="cell-primary">${o.evidence.score}/100 điểm</div>
+              <div class="cell-secondary">${o.evidence.duration} phút</div>
+            </td>
+            <td><span class="badge ${st.badge}">${st.label}</span></td>
+            <td class="mono">${formatDateVN(o.evidence.submittedAt)}</td>
+            <td>
+              <button class="btn btn-outline btn-xs" data-preview-id="${o.id}">Xem GCN</button>
+            </td>
+          </tr>
+        `;
+      }).join("");
+    }
+
+    // Quality Layers
+    const passedScore = list.filter((o) => o.evidence && o.evidence.score >= 80).length;
+    const withEv = list.filter((o) => o.evidence).length;
+    const fullVideo = list.filter((o) => getVideoPct(o) === 100).length;
+    const anomalyCount = list.filter((o) => o.evidence && (o.evidence.score < 80 || o.evidence.duration < 190 || o.evidence.reviewState === "rejected")).length;
+
+    document.getElementById("qualityLayersContainer").innerHTML = `
+      <div class="quality-list">
+        <div class="quality-item">
+          <div class="quality-top">
+            <span>Lớp 1: Xác thực danh tính VNeID</span>
+            <span>${vneidCount}/${total} (${vneidPct}%)</span>
+          </div>
+          <div class="progress-track"><div class="progress-fill" style="width:${vneidPct}%;background:#1d4ed8;"></div></div>
+          <div class="quality-sub">Đảm bảo đúng người học, chống học hộ.</div>
+        </div>
+
+        <div class="quality-item">
+          <div class="quality-top">
+            <span>Lớp 2: Hoàn thành đủ 26 video</span>
+            <span>${fullVideo}/${total} (${total ? Math.round((fullVideo / total) * 100) : 0}%)</span>
+          </div>
+          <div class="progress-track"><div class="progress-fill" style="width:${total ? Math.round((fullVideo / total) * 100) : 0}%;background:#047857;"></div></div>
+          <div class="quality-sub">11 video phần chung + 15 video đặc thù luồng.</div>
+        </div>
+
+        <div class="quality-item">
+          <div class="quality-top">
+            <span>Lớp 3: Đạt điểm cuối khóa (≥ 80/100)</span>
+            <span>${passedScore}/${withEv || 0} hồ sơ nộp</span>
+          </div>
+          <div class="progress-track"><div class="progress-fill" style="width:${withEv ? Math.round((passedScore / withEv) * 100) : 0}%;background:#b91c1c;"></div></div>
+          <div class="quality-sub">Yêu cầu bắt buộc để công nhận hoàn thành.</div>
+        </div>
+
+        <div class="quality-item">
+          <div class="quality-top">
+            <span>Lớp 4: Cảnh báo bất thường / cần rà soát</span>
+            <span style="color:${anomalyCount ? "#be123c" : "#047857"};">${anomalyCount} trường hợp</span>
+          </div>
+          <div class="quality-sub">${anomalyCount ? "Có hồ sơ điểm < 80, thời lượng < 190 phút hoặc ảnh minh chứng cần bổ sung." : "Chưa ghi nhận cảnh báo bất thường nào."}</div>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderBarChart(list) {
+    const W = 520, H = 240, padL = 42, padR = 16, padT = 18, padB = 46;
+    const innerW = W - padL - padR;
+    const innerH = H - padT - padB;
+    const slotW = innerW / BLOCKS.length;
+
+    const bars = BLOCKS.map((blk, i) => {
+      const members = list.filter((o) => o.blockId === blk.id);
+      const t = members.length || 1;
+      const appPct = Math.round((members.filter((o) => getOfficerStatus(o) === "approved").length / t) * 100);
+      const subPct = Math.round((members.filter((o) => o.evidence).length / t) * 100);
+      const vneidPct = Math.round((members.filter((o) => o.vneid).length / t) * 100);
+
+      const cx = padL + i * slotW + slotW / 2;
+      const bw = 20;
+      const h1 = (appPct / 100) * innerH;
+      const h2 = (subPct / 100) * innerH;
+      const h3 = (vneidPct / 100) * innerH;
+
+      return `
+        <g>
+          <rect x="${cx - bw * 1.5 - 3}" y="${padT + innerH - h1}" width="${bw}" height="${h1}" rx="3" fill="${blk.color}">
+            <title>${blk.name} — Đã duyệt GCN: ${appPct}%</title>
+          </rect>
+          <rect x="${cx - bw * 0.5}" y="${padT + innerH - h2}" width="${bw}" height="${h2}" rx="3" fill="${blk.color}" fill-opacity="0.45">
+            <title>${blk.name} — Đã gửi GCN: ${subPct}%</title>
+          </rect>
+          <rect x="${cx + bw * 0.5 + 3}" y="${padT + innerH - h3}" width="${bw}" height="${h3}" rx="3" fill="#cbd5e1">
+            <title>${blk.name} — Xác thực VNeID: ${vneidPct}%</title>
+          </rect>
+          <text x="${cx}" y="${padT + innerH - Math.max(h1, h2, h3) - 6}" text-anchor="middle" font-size="11" font-weight="700" fill="${blk.color}">${appPct}%</text>
+          <text x="${cx}" y="${H - 22}" text-anchor="middle" font-size="11.5" font-weight="700" fill="#0f172a">${blk.name}</text>
+          <text x="${cx}" y="${H - 8}" text-anchor="middle" font-size="10" fill="#64748b">${blk.batch}</text>
+        </g>
+      `;
+    }).join("");
+
+    const gridLines = [0, 25, 50, 75, 100].map((v) => {
+      const y = padT + innerH - (v / 100) * innerH;
+      return `
+        <line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="#e2e8f0" stroke-dasharray="${v === 0 ? "0" : "3 3"}"/>
+        <text x="${padL - 8}" y="${y + 4}" text-anchor="end" font-size="10" fill="#64748b">${v}%</text>
+      `;
+    }).join("");
+
+    document.getElementById("barChartContainer").innerHTML = `
+      <svg viewBox="0 0 ${W} ${H}" width="100%" style="max-height:250px;display:block;">
+        ${gridLines}
+        ${bars}
+      </svg>
+      <div style="display:flex;gap:16px;justify-content:center;flex-wrap:wrap;margin-top:8px;font-size:12px;color:#475569;">
+        <span style="display:inline-flex;align-items:center;gap:6px;"><i style="width:10px;height:10px;border-radius:2px;background:#334155;display:inline-block;"></i>Đã duyệt GCN</span>
+        <span style="display:inline-flex;align-items:center;gap:6px;"><i style="width:10px;height:10px;border-radius:2px;background:#94a3b8;display:inline-block;"></i>Đã gửi minh chứng</span>
+        <span style="display:inline-flex;align-items:center;gap:6px;"><i style="width:10px;height:10px;border-radius:2px;background:#cbd5e1;display:inline-block;"></i>Đã xác thực VNeID</span>
+      </div>
+    `;
+  }
+
+  function renderDonutChart({ approved, pending, rejected, learning, notStarted, total }) {
+    const items = [
+      { label: "Đã duyệt GCN", val: approved, color: "#047857" },
+      { label: "Chờ duyệt GCN", val: pending, color: "#f59e0b" },
+      { label: "Cần bổ sung", val: rejected, color: "#be123c" },
+      { label: "Đang học", val: learning, color: "#2563eb" },
+      { label: "Chưa bắt đầu", val: notStarted, color: "#cbd5e1" },
+    ];
+    const r = 68;
+    const c = 2 * Math.PI * r;
+    let offset = 0;
+
+    const slices = items.map((it) => {
+      if (!it.val || !total) return "";
+      const len = (it.val / total) * c;
+      const svg = `<circle cx="90" cy="90" r="${r}" fill="none" stroke="${it.color}" stroke-width="24" stroke-dasharray="${len} ${c - len}" stroke-dashoffset="${-offset}" transform="rotate(-90 90 90)"/>`;
+      offset += len;
+      return svg;
+    }).join("");
+
+    const legend = items.map((it) => `
+      <div class="legend-item">
+        <div class="legend-left">
+          <span class="legend-dot" style="background:${it.color};"></span>
+          <span>${it.label}</span>
+        </div>
+        <span class="legend-val">${it.val} <span class="text-muted" style="font-weight:500;">(${total ? Math.round((it.val / total) * 100) : 0}%)</span></span>
+      </div>
+    `).join("");
+
+    document.getElementById("donutChartContainer").innerHTML = `
+      <svg viewBox="0 0 180 180" width="172" height="172" aria-label="Biểu đồ cơ cấu trạng thái">
+        <circle cx="90" cy="90" r="${r}" fill="none" stroke="#f1f5f9" stroke-width="24"/>
+        ${slices}
+        <text x="90" y="86" text-anchor="middle" font-size="26" font-weight="800" fill="#0f172a">${total ? Math.round((approved / total) * 100) : 0}%</text>
+        <text x="90" y="106" text-anchor="middle" font-size="11" font-weight="600" fill="#64748b">Hoàn thành</text>
+      </svg>
+      <div class="chart-legend">${legend}</div>
+    `;
+  }
+
+  // ---------- VIEW 2: OFFICERS ----------
+  function renderOfficersTable() {
+    const q = (document.getElementById("officerSearch").value || "").trim().toLowerCase();
+    const blkFilter = document.getElementById("filterBlock").value;
+    const stFilter = document.getElementById("filterStatus").value;
+    const roleFilter = document.getElementById("filterRole").value;
+
+    const filtered = state.officers.filter((o) => {
+      if (blkFilter !== "all" && o.blockId !== blkFilter) return false;
+      if (roleFilter !== "all" && o.role !== roleFilter) return false;
+      if (stFilter !== "all" && getOfficerStatus(o) !== stFilter) return false;
+      if (q) {
+        const hay = `${o.name} ${o.position} ${o.id} ${o.phone || ""}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    document.getElementById("officerFilterSummary").textContent =
+      `Hiển thị ${filtered.length} / ${state.officers.length} cán bộ` +
+      (state.currentRole !== "admin" ? ` • Quyền cập nhật minh chứng: ${BLOCK_MAP[state.currentRole].name}` : "");
+
+    const tbody = document.getElementById("officersTableBody");
+    const empty = document.getElementById("officersEmptyState");
+    if (!filtered.length) {
+      tbody.innerHTML = "";
+      empty.hidden = false;
+      return;
+    }
+    empty.hidden = true;
+
+    tbody.innerHTML = filtered.map((o, idx) => {
+      const blk = BLOCK_MAP[o.blockId];
+      const stKey = getOfficerStatus(o);
+      const st = getStatusMeta(stKey);
+      const vPct = getVideoPct(o);
+      const canEditEv = state.currentRole === "admin" || state.currentRole === o.blockId;
+
+      return `
+        <tr>
+          <td class="mono text-muted">${idx + 1}</td>
+          <td>
+            <div class="cell-primary">${esc(o.name)}</div>
+            <div class="cell-secondary">${esc(o.position)} ${o.phone ? `• <span class="mono">${esc(o.phone)}</span>` : ""}</div>
+          </td>
+          <td>
+            <span class="badge badge-${blk.id}">${esc(blk.name)}</span>
+            <div class="cell-secondary">${o.role === "leader" ? "Lãnh đạo, quản lý" : "Tham mưu, chuyên môn"}</div>
+          </td>
+          <td>
+            ${o.vneid
+              ? `<span class="badge badge-success">Đã xác thực</span>`
+              : `<span class="badge badge-neutral">Chưa xác thực</span>`}
+          </td>
+          <td>
+            <div class="mini-progress">
+              <div class="progress-track"><div class="progress-fill" style="width:${vPct}%;background:${blk.color};"></div></div>
+              <span>${o.commonVideos + o.specificVideos}/26</span>
+            </div>
+            <div class="cell-secondary">Chung: ${o.commonVideos}/11 • Riêng: ${o.specificVideos}/15</div>
+          </td>
+          <td>
+            ${o.evidence
+              ? `<div class="cell-primary" style="color:${o.evidence.score >= 80 ? "#047857" : "#be123c"}">${o.evidence.score}/100 điểm</div>
+                 <div class="cell-secondary">${o.evidence.duration} phút ${o.evidence.pilot ? "• Chạy thử" : ""}</div>`
+              : `<span class="text-muted">Chưa có</span>`}
+          </td>
+          <td>
+            ${o.evidence
+              ? `<button class="link-btn mono" data-preview-id="${o.id}">${esc(o.evidence.certCode)}</button>`
+              : `<span class="text-muted">Chưa nộp</span>`}
+          </td>
+          <td><span class="badge ${st.badge}">${st.label}</span></td>
+          <td class="text-right">
+            <div class="actions-group">
+              ${canEditEv
+                ? `<button class="btn btn-outline btn-xs" data-upload-for="${o.id}" title="Cập nhật minh chứng">GCN</button>`
+                : ""}
+              <button class="btn btn-outline btn-xs" data-edit-officer="${o.id}" title="Sửa thông tin">Sửa</button>
+              ${state.currentRole === "admin"
+                ? `<button class="btn btn-danger-outline btn-xs" data-delete-officer="${o.id}" title="Xóa">Xóa</button>`
+                : ""}
+            </div>
+          </td>
+        </tr>
+      `;
+    }).join("");
+  }
+
+  // ---------- VIEW 3: EVIDENCE ----------
+  function renderEvidenceView() {
+    // Officer dropdown scoped by active role
+    const select = document.getElementById("evOfficer");
+    const allowedOfficers = state.currentRole === "admin"
+      ? state.officers
+      : state.officers.filter((o) => o.blockId === state.currentRole);
+
+    const prevVal = select.value;
+    select.innerHTML = `<option value="">-- Chọn cán bộ cần cập nhật minh chứng --</option>` +
+      allowedOfficers.map((o) => {
+        const blk = BLOCK_MAP[o.blockId];
+        const st = getStatusMeta(getOfficerStatus(o));
+        return `<option value="${o.id}">${esc(o.name)} — ${esc(blk.name)} (${st.label})</option>`;
+      }).join("");
+    if (allowedOfficers.some((o) => o.id === prevVal)) {
+      select.value = prevVal;
+    }
+
+    // Default date
+    const dateInput = document.getElementById("evIssueDate");
+    if (!dateInput.value) {
+      dateInput.value = new Date().toISOString().slice(0, 10);
+    }
+
+    // Queue Stats
+    const pendingCount = allowedOfficers.filter((o) => getOfficerStatus(o) === "pending").length;
+    const approvedCount = allowedOfficers.filter((o) => getOfficerStatus(o) === "approved").length;
+    const rejectedCount = allowedOfficers.filter((o) => getOfficerStatus(o) === "rejected").length;
+    const missingCount = allowedOfficers.filter((o) => !o.evidence).length;
+
+    document.getElementById("evidenceQueueStats").innerHTML = `
+      <div class="queue-stat-list">
+        <div class="queue-stat-item">
+          <span>Đã duyệt minh chứng</span>
+          <strong style="color:#047857;">${approvedCount}</strong>
+        </div>
+        <div class="queue-stat-item">
+          <span>Chờ Ban Chỉ Đạo duyệt</span>
+          <strong style="color:#b45309;">${pendingCount}</strong>
+        </div>
+        <div class="queue-stat-item">
+          <span>Cần bổ sung / gửi lại</span>
+          <strong style="color:#be123c;">${rejectedCount}</strong>
+        </div>
+        <div class="queue-stat-item">
+          <span>Chưa nộp giấy chứng nhận</span>
+          <strong style="color:#475569;">${missingCount}</strong>
+        </div>
+      </div>
+      <div class="info-callout">
+        <strong>Lưu ý theo Kế hoạch 129-KH/TU:</strong><br/>
+        • Điểm tổng cuối khóa phải đạt <strong>≥ 80/100 điểm</strong>.<br/>
+        • Tổng thời lượng cấp xã: <strong>190 – 230 phút/luồng</strong>.<br/>
+        • Cán bộ đã hoàn thành trong giai đoạn chạy thử (<strong>25/11 – 13/12/2026</strong>) được công nhận kết quả, không phải học lại.
+      </div>
+    `;
+
+    // Evidence List Table
+    const blkFilter = document.getElementById("evFilterBlock").value;
+    const stFilter = document.getElementById("evFilterState").value;
+
+    const list = state.officers
+      .filter((o) => o.evidence)
+      .filter((o) => blkFilter === "all" || o.blockId === blkFilter)
+      .filter((o) => stFilter === "all" || o.evidence.reviewState === stFilter)
+      .sort((a, b) => (b.evidence.submittedAt || "").localeCompare(a.evidence.submittedAt || ""));
+
+    const tbody = document.getElementById("evidenceListBody");
+    const empty = document.getElementById("evidenceEmptyState");
+
+    if (!list.length) {
+      tbody.innerHTML = "";
+      empty.hidden = false;
+      return;
+    }
+    empty.hidden = true;
+
+    tbody.innerHTML = list.map((o) => {
+      const blk = BLOCK_MAP[o.blockId];
+      const st = getStatusMeta(o.evidence.reviewState);
+      const canReview = state.currentRole === "admin";
+      return `
+        <tr>
+          <td>
+            <div class="cell-primary">${esc(o.name)}</div>
+            <div class="cell-secondary">${esc(o.position)}</div>
+          </td>
+          <td><span class="badge badge-${blk.id}">${esc(blk.name)}</span></td>
+          <td>
+            <div class="mono cell-primary">${esc(o.evidence.certCode)}</div>
+            <div class="cell-secondary">${formatDateVN(o.evidence.issueDate)} ${o.evidence.pilot ? "• Chạy thử" : ""}</div>
+          </td>
+          <td>
+            <div class="cell-primary" style="color:${o.evidence.score >= 80 ? "#047857" : "#be123c"}">${o.evidence.score}/100</div>
+            <div class="cell-secondary">${o.evidence.duration} phút</div>
+          </td>
+          <td>
+            <div>${esc(o.evidence.submittedBy || "—")}</div>
+            <div class="cell-secondary mono">${formatDateVN(o.evidence.submittedAt)}</div>
+          </td>
+          <td>
+            <span class="badge ${st.badge}">${st.label}</span>
+            ${o.evidence.reviewState === "rejected" && o.evidence.rejectReason
+              ? `<div class="cell-secondary" style="color:#be123c;max-width:200px;">${esc(o.evidence.rejectReason)}</div>`
+              : ""}
+          </td>
+          <td class="text-right">
+            <div class="actions-group">
+              <button class="btn btn-outline btn-xs" data-preview-id="${o.id}">Xem GCN</button>
+              ${canReview && o.evidence.reviewState === "pending"
+                ? `<button class="btn btn-success btn-xs" data-quick-approve="${o.id}">Duyệt</button>`
+                : ""}
+            </div>
+          </td>
+        </tr>
+      `;
+    }).join("");
+  }
+
+  function populateEvidenceFormForOfficer(officerId) {
+    const o = state.officers.find((x) => x.id === officerId);
+    if (!o) return;
+    document.getElementById("evOfficer").value = o.id;
+    document.getElementById("evVneid").checked = !!o.vneid;
+    document.getElementById("evCommonVideos").value = o.evidence ? 11 : o.commonVideos;
+    document.getElementById("evSpecificVideos").value = o.evidence ? 15 : o.specificVideos;
+
+    if (o.evidence) {
+      document.getElementById("evCertCode").value = o.evidence.certCode || "";
+      document.getElementById("evIssueDate").value = o.evidence.issueDate || new Date().toISOString().slice(0, 10);
+      document.getElementById("evScore").value = o.evidence.score ?? "";
+      document.getElementById("evDuration").value = o.evidence.duration ?? "";
+      document.getElementById("evPilot").checked = !!o.evidence.pilot;
+      document.getElementById("evNote").value = o.evidence.note || "";
+    } else {
+      document.getElementById("evCertCode").value = `BDHVS-QT-2026-${o.id.replace(/\D/g, "").padStart(4, "0")}`;
+      document.getElementById("evIssueDate").value = new Date().toISOString().slice(0, 10);
+      document.getElementById("evScore").value = "";
+      document.getElementById("evDuration").value = 205;
+      document.getElementById("evPilot").checked = false;
+      document.getElementById("evNote").value = "";
+    }
+    updateScoreHint();
+  }
+
+  function updateScoreHint() {
+    const val = Number(document.getElementById("evScore").value);
+    const hint = document.getElementById("evScoreHint");
+    if (!document.getElementById("evScore").value) {
+      hint.textContent = "Theo KH 129-KH/TU: đạt tối thiểu 80/100 điểm.";
+      hint.classList.remove("error");
+    } else if (val < 80) {
+      hint.textContent = "Cảnh báo: Điểm chưa đạt ngưỡng ≥ 80/100 theo quy định.";
+      hint.classList.add("error");
+    } else {
+      hint.textContent = "Đạt điều kiện điểm cuối khóa (≥ 80/100).";
+      hint.classList.remove("error");
+    }
+  }
+
+  // ---------- VIEW 4: FOCAL POINTS ----------
+  function renderFocalPoints() {
+    const grid = document.getElementById("focalGrid");
+    grid.innerHTML = BLOCKS.map((blk) => {
+      const fp = state.focalPoints[blk.id];
+      const members = state.officers.filter((o) => o.blockId === blk.id);
+      const approved = members.filter((o) => getOfficerStatus(o) === "approved").length;
+      const pending = members.filter((o) => getOfficerStatus(o) === "pending").length;
+
+      return `
+        <div class="focal-card" style="--block-color:${blk.color};--block-soft:${blk.soft};">
+          <div class="focal-card-header">
+            <div>
+              <h3>${esc(blk.name)} — ${esc(blk.batch)}</h3>
+              <div style="font-size:12px;color:#475569;">${esc(blk.startDate)} → ${esc(blk.deadline)} (${esc(blk.durationText)})</div>
+            </div>
+            <span class="badge badge-${blk.id}">${approved}/${members.length} đạt</span>
+          </div>
+          <div class="focal-card-body">
+            <div class="focal-person">
+              <div class="avatar">${esc(getInitials(fp.name))}</div>
+              <div>
+                <div style="font-weight:700;font-size:15px;">${esc(fp.name)}</div>
+                <div style="font-size:12.5px;color:#475569;">${esc(fp.position)} • ${esc(fp.org)}</div>
+              </div>
+            </div>
+            <div class="focal-details">
+              <div><span class="k">Số CCCD</span><span class="v mono">${esc(fp.cccd)}</span></div>
+              <div><span class="k">Điện thoại liên hệ</span><span class="v mono">${esc(fp.phone)}</span></div>
+              <div style="grid-column:span 2;"><span class="k">Phân công nhiệm vụ đầu mối</span><span class="v">${esc(fp.task)}</span></div>
+            </div>
+            <div class="focal-tech">
+              <span><strong>Đầu mối kỹ thuật CNTT:</strong> ${esc(fp.techName || "Chưa cập nhật")}</span>
+              <span class="mono">${esc(fp.techPhone || "")}</span>
+            </div>
+          </div>
+          <div class="focal-card-footer">
+            <span style="font-size:12px;color:#64748b;">Hồ sơ chờ duyệt: <strong>${pending}</strong></span>
+            <div class="actions-group">
+              <button class="btn btn-outline btn-xs" data-edit-focal="${blk.id}">Chỉnh sửa</button>
+              <button class="btn btn-primary btn-xs" data-switch-role="${blk.id}">Vào quyền đầu mối</button>
+            </div>
+          </div>
+        </div>
+      `;
+    }).join("");
+  }
+
+  // ---------- VIEW 5: PLAN TIMELINE ----------
+  function renderPlanTimeline() {
+    document.getElementById("planTimeline").innerHTML = PLAN_TIMELINE.map((item) => `
+      <div class="timeline-item" style="--dot-color:${item.color};">
+        <div class="tl-date">${esc(item.date)}</div>
+        <div>
+          <div class="tl-title">${esc(item.title)}</div>
+          <div class="tl-desc">${esc(item.desc)}</div>
+        </div>
+        <span class="badge ${item.badge}">${esc(item.status)}</span>
+      </div>
+    `).join("");
+  }
+
+  // ---------- Modals ----------
+  function openModal(id) {
+    const m = document.getElementById(id);
+    if (m) {
+      m.classList.add("open");
+      m.setAttribute("aria-hidden", "false");
+    }
+  }
+
+  function closeModal(id) {
+    const m = document.getElementById(id);
+    if (m) {
+      m.classList.remove("open");
+      m.setAttribute("aria-hidden", "true");
+    }
+  }
+
+  function openOfficerModal(officerId = null) {
+    const form = document.getElementById("officerForm");
+    form.reset();
+    if (officerId) {
+      const o = state.officers.find((x) => x.id === officerId);
+      if (!o) return;
+      document.getElementById("officerModalTitle").textContent = "Chỉnh sửa thông tin cán bộ";
+      document.getElementById("offId").value = o.id;
+      document.getElementById("offName").value = o.name;
+      document.getElementById("offBlock").value = o.blockId;
+      document.getElementById("offRole").value = o.role;
+      document.getElementById("offPosition").value = o.position;
+      document.getElementById("offPhone").value = o.phone || "";
+      document.getElementById("offCommonVideos").value = o.commonVideos || 0;
+      document.getElementById("offSpecificVideos").value = o.specificVideos || 0;
+      document.getElementById("offVneid").checked = !!o.vneid;
+    } else {
+      document.getElementById("officerModalTitle").textContent = "Thêm cán bộ mới";
+      document.getElementById("offId").value = "";
+      if (state.currentRole !== "admin") {
+        document.getElementById("offBlock").value = state.currentRole;
+      }
+    }
+    openModal("officerModal");
+  }
+
+  function openFocalModal(blockId) {
+    const fp = state.focalPoints[blockId];
+    if (!fp) return;
+    const blk = BLOCK_MAP[blockId];
+    document.getElementById("focalModalTitle").textContent = `Cập nhật đầu mối — ${blk.name}`;
+    document.getElementById("focBlockId").value = blockId;
+    document.getElementById("focName").value = fp.name;
+    document.getElementById("focCccd").value = fp.cccd;
+    document.getElementById("focPhone").value = fp.phone;
+    document.getElementById("focPosition").value = fp.position;
+    document.getElementById("focOrg").value = fp.org;
+    document.getElementById("focTask").value = fp.task || "";
+    document.getElementById("focTechName").value = fp.techName || "";
+    document.getElementById("focTechPhone").value = fp.techPhone || "";
+    openModal("focalModal");
+  }
+
+  function openPreviewModal(officerId) {
+    const o = state.officers.find((x) => x.id === officerId);
+    if (!o || !o.evidence) return;
+    const ev = o.evidence;
+    const blk = BLOCK_MAP[o.blockId];
+    const st = getStatusMeta(ev.reviewState);
+
+    let mediaHtml = "";
+    if (ev.fileData && ev.fileType === "application/pdf") {
+      mediaHtml = `<iframe src="${ev.fileData}" title="PDF Giấy chứng nhận"></iframe>`;
+    } else {
+      const src = ev.fileData || generateSampleCertSvg(o);
+      mediaHtml = `<img src="${src}" alt="Giấy chứng nhận của ${esc(o.name)}" />`;
+    }
+
+    const canReview = state.currentRole === "admin";
+    const reviewHtml = canReview
+      ? `
+        <div class="review-box">
+          <label for="reviewReasonInput" style="font-size:12.5px;font-weight:600;">Ý kiến của Ban Chỉ Đạo (bắt buộc nếu yêu cầu bổ sung):</label>
+          <textarea id="reviewReasonInput" rows="2" placeholder="VD: Ảnh mờ, thiếu số hiệu chứng nhận, điểm chưa đạt ≥ 80...">${esc(ev.rejectReason || "")}</textarea>
+          <div class="review-actions">
+            <button class="btn btn-danger-outline btn-sm" id="btnModalReject" data-id="${o.id}">Yêu cầu bổ sung</button>
+            <button class="btn btn-success btn-sm" id="btnModalApprove" data-id="${o.id}">Duyệt minh chứng</button>
+          </div>
+        </div>
+      `
+      : ev.reviewState === "rejected" && ev.rejectReason
+        ? `<div class="info-callout" style="background:#fff1f2;border-color:#fecdd3;color:#9f1239;">
+             <strong>Lý do yêu cầu bổ sung:</strong> ${esc(ev.rejectReason)}
+           </div>`
+        : "";
+
+    document.getElementById("previewModalTitle").textContent = `Giấy chứng nhận — ${o.name}`;
+    document.getElementById("previewModalBody").innerHTML = `
+      <div class="preview-cert-box">${mediaHtml}</div>
+      <div class="preview-meta-grid">
+        <div class="preview-meta-item"><span>Khối / Trục</span><strong>${esc(blk.name)} (${esc(blk.batch)})</strong></div>
+        <div class="preview-meta-item"><span>Số hiệu GCN</span><strong class="mono">${esc(ev.certCode)}</strong></div>
+        <div class="preview-meta-item"><span>Trạng thái duyệt</span><strong><span class="badge ${st.badge}">${st.label}</span></strong></div>
+        <div class="preview-meta-item"><span>Điểm cuối khóa</span><strong style="color:${ev.score >= 80 ? "#047857" : "#be123c"}">${ev.score}/100 điểm</strong></div>
+        <div class="preview-meta-item"><span>Thời lượng học</span><strong>${ev.duration} phút</strong></div>
+        <div class="preview-meta-item"><span>Đầu mối cập nhật</span><strong>${esc(ev.submittedBy || "—")}</strong></div>
+      </div>
+      ${ev.note ? `<p style="font-size:12.5px;color:#475569;margin:0 0 14px;"><strong>Ghi chú đầu mối:</strong> ${esc(ev.note)}</p>` : ""}
+      ${reviewHtml}
+    `;
+
+    openModal("previewModal");
+
+    const btnApprove = document.getElementById("btnModalApprove");
+    const btnReject = document.getElementById("btnModalReject");
+    if (btnApprove) {
+      btnApprove.addEventListener("click", () => {
+        approveEvidence(o.id);
+        closeModal("previewModal");
+      });
+    }
+    if (btnReject) {
+      btnReject.addEventListener("click", () => {
+        const reason = document.getElementById("reviewReasonInput").value.trim();
+        if (!reason) {
+          showToast("Vui lòng nhập lý do yêu cầu bổ sung.", "error");
+          return;
+        }
+        rejectEvidence(o.id, reason);
+        closeModal("previewModal");
+      });
+    }
+  }
+
+  function approveEvidence(officerId) {
+    const o = state.officers.find((x) => x.id === officerId);
+    if (!o || !o.evidence) return;
+    o.evidence.reviewState = "approved";
+    o.evidence.rejectReason = "";
+    saveState();
+    renderAll();
+    showToast(`Đã duyệt minh chứng cho ${o.name}.`, "success");
+  }
+
+  function rejectEvidence(officerId, reason) {
+    const o = state.officers.find((x) => x.id === officerId);
+    if (!o || !o.evidence) return;
+    o.evidence.reviewState = "rejected";
+    o.evidence.rejectReason = reason;
+    saveState();
+    renderAll();
+    showToast(`Đã gửi yêu cầu bổ sung cho ${o.name}.`, "info");
+  }
+
+  // ---------- CSV Export (UTF-8 BOM for Excel Vietnam) ----------
+  function downloadCsv(filename, rows) {
+    const csvContent = "\uFEFF" + rows.map((r) =>
+      r.map((cell) => `"${String(cell ?? "").replace(/"/g, '""')}"`).join(",")
+    ).join("\r\n");
+    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  }
+
+  function exportProgressCsv() {
+    const headers = [
+      "Mã CB", "Họ và tên", "Khối", "Đợt", "Vai trò", "Chức vụ", "SĐT",
+      "Xác thực VNeID", "Video chung (/11)", "Video riêng (/15)",
+      "Số hiệu GCN", "Ngày cấp", "Điểm (/100)", "Thời lượng (phút)",
+      "Công nhận chạy thử", "Trạng thái", "Đầu mối gửi", "Ghi chú / Lý do"
+    ];
+    const rows = [headers];
+    state.officers.forEach((o) => {
+      const blk = BLOCK_MAP[o.blockId];
+      const st = getStatusMeta(getOfficerStatus(o));
+      const ev = o.evidence;
+      rows.push([
+        o.id, o.name, blk.name, blk.batch,
+        o.role === "leader" ? "Lãnh đạo, quản lý" : "Tham mưu, chuyên môn",
+        o.position, o.phone || "",
+        o.vneid ? "Có" : "Chưa",
+        o.commonVideos, o.specificVideos,
+        ev ? ev.certCode : "", ev ? formatDateVN(ev.issueDate) : "",
+        ev ? ev.score : "", ev ? ev.duration : "",
+        ev && ev.pilot ? "Có" : "Không",
+        st.label,
+        ev ? ev.submittedBy : "",
+        ev ? (ev.rejectReason || ev.note || "") : "",
+      ]);
+    });
+    downloadCsv(`Bao_cao_tien_do_KH129_${new Date().toISOString().slice(0, 10)}.csv`, rows);
+    showToast("Đã xuất báo cáo tiến độ học tập (CSV).", "success");
+  }
+
+  function exportFocalCsv() {
+    const headers = ["Khối", "Đợt", "Họ và tên đầu mối", "Số CCCD", "Chức vụ", "Cơ quan công tác", "SĐT liên hệ", "Phân công nhiệm vụ", "Đầu mối kỹ thuật CNTT", "SĐT kỹ thuật"];
+    const rows = [headers];
+    BLOCKS.forEach((blk) => {
+      const fp = state.focalPoints[blk.id];
+      rows.push([blk.name, blk.batch, fp.name, `'${fp.cccd}`, fp.position, fp.org, `'${fp.phone}`, fp.task, fp.techName, `'${fp.techPhone}`]);
+    });
+    downloadCsv(`Danh_sach_dau_moi_KH129_${new Date().toISOString().slice(0, 10)}.csv`, rows);
+    showToast("Đã xuất danh sách cán bộ đầu mối 04 khối (CSV).", "success");
+  }
+
+  // ---------- File Dropzone ----------
+  function handleFileSelected(file) {
+    if (!file) return;
+    const valid = ["image/png", "image/jpeg", "image/webp", "application/pdf"];
+    if (!valid.includes(file.type)) {
+      showToast("Chỉ hỗ trợ tệp ảnh PNG, JPG, WEBP hoặc PDF.", "error");
+      return;
+    }
+    if (file.size > 2 * 1024 * 1024) {
+      showToast("Dung lượng tệp vượt quá 2MB. Vui lòng nén nhẹ hơn.", "error");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      state.uploadedFile = { name: file.name, type: file.type, dataUrl: reader.result };
+      const preview = document.getElementById("dropzonePreview");
+      const text = document.getElementById("dropzoneText");
+      text.hidden = true;
+      preview.hidden = false;
+      preview.innerHTML = file.type === "application/pdf"
+        ? `<div class="badge badge-info">PDF: ${esc(file.name)} (${Math.round(file.size / 1024)} KB)</div>`
+        : `<img src="${reader.result}" alt="Xem trước minh chứng" /><div style="font-size:12px;"><strong>${esc(file.name)}</strong><br/>${Math.round(file.size / 1024)} KB</div>`;
+    };
+    reader.readAsDataURL(file);
+  }
+
+  function clearUploadedFile() {
+    state.uploadedFile = null;
+    document.getElementById("evFile").value = "";
+    document.getElementById("dropzoneText").hidden = false;
+    document.getElementById("dropzonePreview").hidden = true;
+    document.getElementById("dropzonePreview").innerHTML = "";
+  }
+
+  // ---------- Event Bindings ----------
+  function bindEvents() {
+    // Sidebar navigation
+    document.querySelectorAll(".nav-item").forEach((btn) => {
+      btn.addEventListener("click", () => switchView(btn.dataset.view));
+    });
+
+    // Mobile sidebar toggle
+    document.getElementById("menuToggle").addEventListener("click", () => {
+      document.getElementById("sidebar").classList.add("open");
+      document.getElementById("sidebarBackdrop").classList.add("open");
+    });
+    const closeSidebar = () => {
+      document.getElementById("sidebar").classList.remove("open");
+      document.getElementById("sidebarBackdrop").classList.remove("open");
+    };
+    document.getElementById("sidebarClose").addEventListener("click", closeSidebar);
+    document.getElementById("sidebarBackdrop").addEventListener("click", closeSidebar);
+
+    // Role switcher
+    document.getElementById("roleSwitcher").addEventListener("change", (e) => {
+      state.currentRole = e.target.value;
+      renderAll();
+      if (state.currentRole === "admin") {
+        showToast("Đã chuyển sang chế độ Ban Chỉ Đạo / Quản trị chung.");
+      } else {
+        showToast(`Đã chuyển sang quyền Đầu mối ${BLOCK_MAP[state.currentRole].name}.`);
+      }
+    });
+
+    document.getElementById("btnQuickUploadBanner").addEventListener("click", () => switchView("evidence"));
+    document.getElementById("btnExportReport").addEventListener("click", exportProgressCsv);
+    document.getElementById("btnExportFocal").addEventListener("click", exportFocalCsv);
+    document.getElementById("btnPrint").addEventListener("click", () => window.print());
+    document.getElementById("btnResetDemoData").addEventListener("click", () => {
+      if (confirm("Khôi phục lại dữ liệu mẫu ban đầu? Các thay đổi cục bộ sẽ được thay thế.")) {
+        resetToDemoData(true);
+      }
+    });
+
+    // Filters
+    ["officerSearch", "filterBlock", "filterStatus", "filterRole"].forEach((id) => {
+      document.getElementById(id).addEventListener("input", renderOfficersTable);
+      document.getElementById(id).addEventListener("change", renderOfficersTable);
+    });
+    ["evFilterBlock", "evFilterState"].forEach((id) => {
+      document.getElementById(id).addEventListener("change", renderEvidenceView);
+    });
+
+    // Add Officer
+    document.getElementById("btnAddOfficer").addEventListener("click", () => openOfficerModal(null));
+
+    // Officer form submit
+    document.getElementById("officerForm").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const id = document.getElementById("offId").value;
+      const payload = {
+        name: document.getElementById("offName").value.trim(),
+        blockId: document.getElementById("offBlock").value,
+        role: document.getElementById("offRole").value,
+        position: document.getElementById("offPosition").value.trim(),
+        phone: document.getElementById("offPhone").value.trim(),
+        commonVideos: Math.min(11, Math.max(0, Number(document.getElementById("offCommonVideos").value) || 0)),
+        specificVideos: Math.min(15, Math.max(0, Number(document.getElementById("offSpecificVideos").value) || 0)),
+        vneid: document.getElementById("offVneid").checked,
+      };
+      if (id) {
+        const idx = state.officers.findIndex((x) => x.id === id);
+        if (idx >= 0) state.officers[idx] = { ...state.officers[idx], ...payload };
+        showToast(`Đã cập nhật cán bộ ${payload.name}.`, "success");
+      } else {
+        const nextNum = state.officers.reduce((m, o) => Math.max(m, Number(String(o.id).replace(/\D/g, "")) || 0), 0) + 1;
+        state.officers.push({ id: `CB${String(nextNum).padStart(2, "0")}`, ...payload, evidence: null });
+        showToast(`Đã thêm cán bộ ${payload.name}.`, "success");
+      }
+      saveState();
+      closeModal("officerModal");
+      renderAll();
+    });
+
+    // Focal form submit
+    document.getElementById("focalForm").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const blockId = document.getElementById("focBlockId").value;
+      state.focalPoints[blockId] = {
+        blockId,
+        name: document.getElementById("focName").value.trim(),
+        cccd: document.getElementById("focCccd").value.trim(),
+        phone: document.getElementById("focPhone").value.trim(),
+        position: document.getElementById("focPosition").value.trim(),
+        org: document.getElementById("focOrg").value.trim(),
+        task: document.getElementById("focTask").value.trim(),
+        techName: document.getElementById("focTechName").value.trim(),
+        techPhone: document.getElementById("focTechPhone").value.trim(),
+      };
+      saveState();
+      closeModal("focalModal");
+      renderAll();
+      showToast(`Đã cập nhật thông tin đầu mối ${BLOCK_MAP[blockId].name}.`, "success");
+    });
+
+    // Evidence officer select & score hint
+    document.getElementById("evOfficer").addEventListener("change", (e) => {
+      if (e.target.value) populateEvidenceFormForOfficer(e.target.value);
+    });
+    document.getElementById("evScore").addEventListener("input", updateScoreHint);
+
+    // Dropzone events
+    const evFile = document.getElementById("evFile");
+    const dropzone = document.getElementById("evDropzone");
+    evFile.addEventListener("change", (e) => handleFileSelected(e.target.files[0]));
+    dropzone.addEventListener("dragover", (e) => { e.preventDefault(); dropzone.classList.add("dragover"); });
+    dropzone.addEventListener("dragleave", () => dropzone.classList.remove("dragover"));
+    dropzone.addEventListener("drop", (e) => {
+      e.preventDefault();
+      dropzone.classList.remove("dragover");
+      if (e.dataTransfer.files && e.dataTransfer.files[0]) {
+        handleFileSelected(e.dataTransfer.files[0]);
+      }
+    });
+    document.getElementById("btnResetEvForm").addEventListener("click", () => {
+      clearUploadedFile();
+      setTimeout(updateScoreHint, 0);
+    });
+
+    // Evidence form submit
+    document.getElementById("evidenceForm").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const officerId = document.getElementById("evOfficer").value;
+      const o = state.officers.find((x) => x.id === officerId);
+      if (!o) {
+        showToast("Vui lòng chọn cán bộ.", "error");
+        return;
+      }
+      if (state.currentRole !== "admin" && o.blockId !== state.currentRole) {
+        showToast("Bạn chỉ có quyền cập nhật minh chứng cho cán bộ thuộc khối mình phụ trách.", "error");
+        return;
+      }
+
+      const certCode = document.getElementById("evCertCode").value.trim();
+      const issueDate = document.getElementById("evIssueDate").value;
+      const score = Number(document.getElementById("evScore").value);
+      const duration = Number(document.getElementById("evDuration").value);
+      const commonVideos = Math.min(11, Math.max(0, Number(document.getElementById("evCommonVideos").value) || 0));
+      const specificVideos = Math.min(15, Math.max(0, Number(document.getElementById("evSpecificVideos").value) || 0));
+      const vneid = document.getElementById("evVneid").checked;
+      const pilot = document.getElementById("evPilot").checked;
+      const note = document.getElementById("evNote").value.trim();
+
+      const submitterName = state.currentRole === "admin"
+        ? "Ban Chỉ Đạo xã/phường"
+        : state.focalPoints[state.currentRole].name;
+
+      const prevFile = o.evidence ? { name: o.evidence.fileName, type: o.evidence.fileType, dataUrl: o.evidence.fileData } : null;
+      const chosenFile = state.uploadedFile || prevFile;
+
+      o.vneid = vneid;
+      o.commonVideos = commonVideos;
+      o.specificVideos = specificVideos;
+      o.evidence = {
+        certCode,
+        issueDate,
+        score,
+        duration,
+        pilot,
+        note,
+        reviewState: state.currentRole === "admin" && score >= 80 ? "approved" : "pending",
+        submittedBy: submitterName,
+        submittedAt: new Date().toISOString().slice(0, 10),
+        rejectReason: "",
+        fileName: chosenFile ? chosenFile.name : `${certCode}.svg`,
+        fileType: chosenFile ? chosenFile.type : "image/svg+xml",
+        fileData: chosenFile ? chosenFile.dataUrl : "",
+      };
+
+      saveState();
+      clearUploadedFile();
+      document.getElementById("evidenceForm").reset();
+      document.getElementById("evIssueDate").value = new Date().toISOString().slice(0, 10);
+      renderAll();
+
+      if (score < 80) {
+        showToast(`Đã lưu minh chứng cho ${o.name} (Lưu ý: điểm ${score}/100 chưa đạt ngưỡng ≥ 80).`, "info");
+      } else {
+        showToast(`Đã cập nhật minh chứng cho ${o.name} (${o.evidence.reviewState === "approved" ? "Đã duyệt" : "Chờ Ban Chỉ Đạo duyệt"}).`, "success");
+      }
+    });
+
+    // Global delegated clicks
+    document.addEventListener("click", (e) => {
+      const gotoBtn = e.target.closest("[data-goto]");
+      if (gotoBtn) {
+        switchView(gotoBtn.dataset.goto);
+        return;
+      }
+
+      const closeBtn = e.target.closest("[data-close-modal]");
+      if (closeBtn) {
+        closeModal(closeBtn.dataset.closeModal);
+        return;
+      }
+
+      const previewBtn = e.target.closest("[data-preview-id]");
+      if (previewBtn) {
+        openPreviewModal(previewBtn.dataset.previewId);
+        return;
+      }
+
+      const approveBtn = e.target.closest("[data-quick-approve]");
+      if (approveBtn) {
+        approveEvidence(approveBtn.dataset.quickApprove);
+        return;
+      }
+
+      const uploadForBtn = e.target.closest("[data-upload-for]");
+      if (uploadForBtn) {
+        switchView("evidence");
+        populateEvidenceFormForOfficer(uploadForBtn.dataset.uploadFor);
+        window.scrollTo({ top: 0, behavior: "smooth" });
+        return;
+      }
+
+      const editOffBtn = e.target.closest("[data-edit-officer]");
+      if (editOffBtn) {
+        openOfficerModal(editOffBtn.dataset.editOfficer);
+        return;
+      }
+
+      const delOffBtn = e.target.closest("[data-delete-officer]");
+      if (delOffBtn) {
+        const o = state.officers.find((x) => x.id === delOffBtn.dataset.deleteOfficer);
+        if (o && confirm(`Xóa cán bộ "${o.name}" khỏi danh sách?`)) {
+          state.officers = state.officers.filter((x) => x.id !== o.id);
+          saveState();
+          renderAll();
+          showToast(`Đã xóa cán bộ ${o.name}.`);
+        }
+        return;
+      }
+
+      const editFocBtn = e.target.closest("[data-edit-focal]");
+      if (editFocBtn) {
+        openFocalModal(editFocBtn.dataset.editFocal);
+        return;
+      }
+
+      const switchRoleBtn = e.target.closest("[data-switch-role]");
+      if (switchRoleBtn) {
+        state.currentRole = switchRoleBtn.dataset.switchRole;
+        document.getElementById("roleSwitcher").value = state.currentRole;
+        renderAll();
+        switchView("evidence");
+        showToast(`Đang thao tác dưới quyền Đầu mối ${BLOCK_MAP[state.currentRole].name}.`);
+        return;
+      }
+    });
+
+    // Escape closes modals
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        document.querySelectorAll(".modal.open").forEach((m) => closeModal(m.id));
+      }
+    });
+  }
+
+  // ---------- Init ----------
+  loadState();
+  bindEvents();
+  renderAll();
+})();
