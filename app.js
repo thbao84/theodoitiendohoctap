@@ -5,13 +5,14 @@
 (() => {
   "use strict";
 
-  const STORAGE_KEY = "kh129_dashboard_state_v2";
+  const STORAGE_KEY = "kh129_dashboard_state_v3";
+  const AUTH_SESSION_KEY = "kh129_auth_role_v3";
   const SYNC_URL_KEY = "kh129_gsheet_api_url";
 
   const state = {
     officers: [],
     focalPoints: {},
-    currentRole: "admin", // 'admin' | 'dang' | 'hdnd' | 'ubnd' | 'mttq'
+    currentRole: sessionStorage.getItem(AUTH_SESSION_KEY) || null, // null | 'admin' | 'dang' | 'mttq' | 'nhanuoc'
     currentView: "dashboard",
     uploadedFile: null, // { name, type, dataUrl }
     apiUrl: "",
@@ -293,24 +294,105 @@
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
+  // ---------- Role & Access Control ----------
+  function getRoleScope(roleId = state.currentRole) {
+    return roleId && ROLE_SCOPES[roleId] ? ROLE_SCOPES[roleId] : null;
+  }
+
+  function getVisibleBlockIds() {
+    const scope = getRoleScope();
+    return scope ? scope.blocks : [];
+  }
+
+  function getVisibleOfficers() {
+    const blocks = getVisibleBlockIds();
+    if (!blocks.length) return [];
+    return state.officers.filter((o) => blocks.includes(o.blockId));
+  }
+
+  function canManageOfficer(o) {
+    if (!o) return false;
+    return getVisibleBlockIds().includes(o.blockId);
+  }
+
+  function getRolePin(roleId) {
+    const fp = state.focalPoints[roleId];
+    return (fp && fp.pin) || (ROLE_SCOPES[roleId] && ROLE_SCOPES[roleId].defaultPin) || "";
+  }
+
+  function openAuthModal(defaultRole = "dang") {
+    const sel = document.getElementById("authRoleSelect");
+    const inp = document.getElementById("authPinInput");
+    const err = document.getElementById("authErrorMsg");
+    if (sel && ROLE_SCOPES[defaultRole]) sel.value = defaultRole;
+    if (inp) inp.value = "";
+    if (err) { err.hidden = true; err.textContent = ""; }
+    openModal("authModal");
+    setTimeout(() => inp && inp.focus(), 120);
+  }
+
+  function logoutRole() {
+    state.currentRole = null;
+    sessionStorage.removeItem(AUTH_SESSION_KEY);
+    renderAll();
+    showToast("Đã đăng xuất khỏi quyền đầu mối / Admin.");
+  }
+
+  function ensureLockedPanel(container, title, desc, defaultRole = "dang") {
+    container.innerHTML = `
+      <div class="locked-panel">
+        <div class="locked-panel-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+        </div>
+        <h3>${esc(title)}</h3>
+        <p>${esc(desc)}</p>
+        <button class="btn btn-primary btn-sm" type="button" data-open-auth="${esc(defaultRole)}">Đăng nhập bằng mã PIN</button>
+      </div>
+    `;
+  }
+
   function applyRoleBanner() {
     const banner = document.getElementById("roleBanner");
     const dot = document.getElementById("roleBannerDot");
     const text = document.getElementById("roleBannerText");
     const scopeTag = document.getElementById("uploadScopeTag");
+    const userLabel = document.getElementById("authUserLabel");
+    const btnOpen = document.getElementById("btnOpenAuthModal");
+    const btnOut = document.getElementById("btnLogout");
+
+    const scope = getRoleScope();
+    if (!scope) {
+      banner.hidden = false;
+      banner.style.background = "#fef2f2";
+      banner.style.borderBottomColor = "#fecaca";
+      dot.style.background = "#b91c1c";
+      text.innerHTML = "Chế độ công khai chỉ hiển thị số liệu tổng hợp. <strong>Đăng nhập đầu mối / Admin</strong> để xem danh sách cán bộ và cập nhật minh chứng.";
+      if (scopeTag) scopeTag.textContent = "Chưa đăng nhập";
+      if (userLabel) userLabel.textContent = "Chưa đăng nhập";
+      if (btnOpen) { btnOpen.textContent = "Đăng nhập"; btnOpen.hidden = false; }
+      if (btnOut) btnOut.hidden = true;
+      return;
+    }
+
+    const fp = state.focalPoints[state.currentRole] || {};
+    if (userLabel) userLabel.textContent = `${fp.name || scope.shortLabel} (${scope.shortLabel})`;
+    if (btnOpen) { btnOpen.textContent = "Đổi vai trò"; btnOpen.hidden = false; }
+    if (btnOut) btnOut.hidden = false;
 
     if (state.currentRole === "admin") {
-      banner.hidden = true;
-      if (scopeTag) scopeTag.textContent = "Ban Chỉ Đạo (Toàn đơn vị)";
-    } else {
-      const blk = BLOCK_MAP[state.currentRole];
-      const fp = state.focalPoints[state.currentRole];
       banner.hidden = false;
-      banner.style.background = blk.soft;
-      banner.style.borderBottomColor = blk.color + "33";
-      dot.style.background = blk.color;
-      text.innerHTML = `Đang làm việc với tư cách <strong>Đầu mối ${esc(blk.name)} (${esc(blk.batch)})</strong> — Ông/Bà <strong>${esc(fp.name)}</strong> (${esc(fp.position)}). Chỉ thao tác cập nhật minh chứng cho cán bộ thuộc khối này.`;
-      if (scopeTag) scopeTag.textContent = `Phạm vi: ${blk.name}`;
+      banner.style.background = "#f1f5f9";
+      banner.style.borderBottomColor = "#cbd5e1";
+      dot.style.background = "#0f172a";
+      text.innerHTML = `Đang đăng nhập với quyền <strong>Admin chung — Đ/c ${esc(fp.name || "Trần Hoài Bảo")}</strong>. Toàn quyền theo dõi 04 khối, duyệt minh chứng & quản lý đầu mối.`;
+      if (scopeTag) scopeTag.textContent = "Admin chung (Toàn đơn vị)";
+    } else {
+      banner.hidden = false;
+      banner.style.background = scope.soft;
+      banner.style.borderBottomColor = scope.color + "33";
+      dot.style.background = scope.color;
+      text.innerHTML = `Đang đăng nhập: <strong>${esc(scope.label)} — Đ/c ${esc(fp.name)}</strong>. Chỉ hiển thị danh sách cán bộ và minh chứng thuộc phạm vi được giao.`;
+      if (scopeTag) scopeTag.textContent = `Phạm vi: ${scope.shortLabel}`;
     }
   }
 
@@ -463,7 +545,17 @@
 
     blocksGrid.querySelectorAll(".block-card").forEach((card) => {
       card.addEventListener("click", () => {
-        document.getElementById("filterBlock").value = card.dataset.jumpBlock;
+        const bId = card.dataset.jumpBlock;
+        if (!state.currentRole) {
+          const targetRole = bId === "hdnd" || bId === "ubnd" ? "nhanuoc" : bId;
+          openAuthModal(targetRole);
+          return;
+        }
+        if (!getVisibleBlockIds().includes(bId)) {
+          showToast("Bạn chỉ có quyền xem danh sách cán bộ thuộc khối mình phụ trách.", "error");
+          return;
+        }
+        document.getElementById("filterBlock").value = bId;
         document.getElementById("filterStatus").value = "all";
         switchView("officers");
       });
@@ -475,13 +567,16 @@
     // Donut Chart (SVG)
     renderDonutChart({ approved, pending, rejected, learning, notStarted, total });
 
-    // Recent Evidence Table
-    const evOfficers = list
+    // Recent Evidence Table (chỉ hiển thị cho đầu mối / Admin)
+    const tbody = document.getElementById("recentEvidenceBody");
+    if (!state.currentRole) {
+      tbody.innerHTML = `<tr><td colspan="6" class="text-muted" style="text-align:center;padding:24px;">Vui lòng <button class="link-btn" type="button" data-open-auth="dang">đăng nhập đầu mối / Admin</button> để xem danh sách minh chứng chi tiết theo khối.</td></tr>`;
+    } else {
+    const evOfficers = getVisibleOfficers()
       .filter((o) => o.evidence)
       .sort((a, b) => (b.evidence.submittedAt || "").localeCompare(a.evidence.submittedAt || ""))
       .slice(0, 6);
 
-    const tbody = document.getElementById("recentEvidenceBody");
     if (!evOfficers.length) {
       tbody.innerHTML = `<tr><td colspan="6" class="text-muted" style="text-align:center;padding:24px;">Chưa có minh chứng nào được gửi.</td></tr>`;
     } else {
@@ -507,6 +602,8 @@
           </tr>
         `;
       }).join("");
+    }
+
     }
 
     // Quality Layers
@@ -656,12 +753,53 @@
 
   // ---------- VIEW 2: OFFICERS ----------
   function renderOfficersTable() {
+    const tbody = document.getElementById("officersTableBody");
+    const empty = document.getElementById("officersEmptyState");
+    const addBtn = document.getElementById("btnAddOfficer");
+    const filterBlockEl = document.getElementById("filterBlock");
+    const summaryEl = document.getElementById("officerFilterSummary");
+
+    if (!state.currentRole) {
+      if (addBtn) addBtn.hidden = true;
+      summaryEl.textContent = "Đã khóa — chỉ đầu mối hoặc Admin mới xem được danh sách cán bộ.";
+      tbody.innerHTML = "";
+      empty.hidden = false;
+      empty.innerHTML = `
+        <div class="locked-panel" style="border:none;margin:0;padding:28px 16px;">
+          <div class="locked-panel-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+          </div>
+          <h3>Danh sách cán bộ được bảo mật theo khối</h3>
+          <p>Chỉ cán bộ đầu mối (<strong>Đ/c Nguyễn Mai Linh</strong> — Khối Đảng, <strong>Đ/c Dư Quang Tài</strong> — Khối Mặt trận, <strong>Đ/c Hoàng Đình Thắng</strong> — Khối Nhà nước) hoặc Admin chung (<strong>Đ/c Trần Hoài Bảo</strong>) mới xem được danh sách cán bộ.</p>
+          <button class="btn btn-primary btn-sm" type="button" data-open-auth="dang">Đăng nhập bằng mã PIN</button>
+        </div>
+      `;
+      return;
+    }
+
+    if (addBtn) addBtn.hidden = false;
+    const allowedBlocks = getVisibleBlockIds();
+    const scope = getRoleScope();
+
+    // Update block filter dropdown options strictly to allowed blocks
+    const prevBlk = filterBlockEl.value;
+    if (allowedBlocks.length === 1) {
+      const b = BLOCK_MAP[allowedBlocks[0]];
+      filterBlockEl.innerHTML = `<option value="${b.id}">${esc(b.name)} (${esc(b.batch)})</option>`;
+      filterBlockEl.value = b.id;
+    } else {
+      filterBlockEl.innerHTML = `<option value="all">${state.currentRole === "admin" ? "Tất cả 04 khối" : "Toàn bộ Khối Nhà nước (HĐND & UBND)"}</option>` +
+        allowedBlocks.map((bid) => `<option value="${bid}">${esc(BLOCK_MAP[bid].name)} (${esc(BLOCK_MAP[bid].batch)})</option>`).join("");
+      filterBlockEl.value = (prevBlk === "all" || allowedBlocks.includes(prevBlk)) ? prevBlk : "all";
+    }
+
     const q = (document.getElementById("officerSearch").value || "").trim().toLowerCase();
-    const blkFilter = document.getElementById("filterBlock").value;
+    const blkFilter = filterBlockEl.value;
     const stFilter = document.getElementById("filterStatus").value;
     const roleFilter = document.getElementById("filterRole").value;
 
-    const filtered = state.officers.filter((o) => {
+    const visibleOfficers = getVisibleOfficers();
+    const filtered = visibleOfficers.filter((o) => {
       if (blkFilter !== "all" && o.blockId !== blkFilter) return false;
       if (roleFilter !== "all" && o.role !== roleFilter) return false;
       if (stFilter !== "all" && getOfficerStatus(o) !== stFilter) return false;
@@ -672,15 +810,13 @@
       return true;
     });
 
-    document.getElementById("officerFilterSummary").textContent =
-      `Hiển thị ${filtered.length} / ${state.officers.length} cán bộ` +
-      (state.currentRole !== "admin" ? ` • Quyền cập nhật minh chứng: ${BLOCK_MAP[state.currentRole].name}` : "");
+    summaryEl.textContent =
+      `Hiển thị ${filtered.length} / ${visibleOfficers.length} cán bộ thuộc phạm vi: ${scope.shortLabel}`;
 
-    const tbody = document.getElementById("officersTableBody");
-    const empty = document.getElementById("officersEmptyState");
     if (!filtered.length) {
       tbody.innerHTML = "";
       empty.hidden = false;
+      empty.textContent = "Không tìm thấy cán bộ phù hợp với bộ lọc hiện tại.";
       return;
     }
     empty.hidden = true;
@@ -690,7 +826,7 @@
       const stKey = getOfficerStatus(o);
       const st = getStatusMeta(stKey);
       const vPct = getVideoPct(o);
-      const canEditEv = state.currentRole === "admin" || state.currentRole === o.blockId;
+      const canEditEv = canManageOfficer(o);
 
       return `
         <tr>
@@ -745,11 +881,41 @@
 
   // ---------- VIEW 3: EVIDENCE ----------
   function renderEvidenceView() {
-    // Officer dropdown scoped by active role
     const select = document.getElementById("evOfficer");
-    const allowedOfficers = state.currentRole === "admin"
-      ? state.officers
-      : state.officers.filter((o) => o.blockId === state.currentRole);
+    const evFilterBlock = document.getElementById("evFilterBlock");
+    const allowedOfficers = getVisibleOfficers();
+    const allowedBlocks = getVisibleBlockIds();
+    const evForm = document.getElementById("evidenceForm");
+    if (!state.currentRole) {
+      select.innerHTML = `<option value="">-- Vui lòng đăng nhập đầu mối / Admin --</option>`;
+      evForm.querySelectorAll("input, select, textarea, button[type='submit']").forEach((el) => { el.disabled = true; });
+      document.getElementById("evidenceQueueStats").innerHTML = `
+        <div class="locked-panel" style="border:none;padding:24px 12px;margin:0;">
+          <div class="locked-panel-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+          </div>
+          <h3>Cần đăng nhập đầu mối</h3>
+          <p>Chỉ cán bộ đầu mối của từng khối hoặc Admin chung mới được cập nhật và xem hồ sơ minh chứng.</p>
+          <button class="btn btn-primary btn-sm" type="button" data-open-auth="dang">Đăng nhập bằng mã PIN</button>
+        </div>
+      `;
+      document.getElementById("evidenceListBody").innerHTML = "";
+      document.getElementById("evidenceEmptyState").hidden = false;
+      document.getElementById("evidenceEmptyState").textContent = "Vui lòng đăng nhập đầu mối / Admin để xem hồ sơ minh chứng.";
+      return;
+    }
+    evForm.querySelectorAll("input, select, textarea, button[type='submit']").forEach((el) => { el.disabled = false; });
+
+    if (allowedBlocks.length === 1) {
+      const b = BLOCK_MAP[allowedBlocks[0]];
+      evFilterBlock.innerHTML = `<option value="${b.id}">${esc(b.name)}</option>`;
+      evFilterBlock.value = b.id;
+    } else {
+      const prevB = evFilterBlock.value;
+      evFilterBlock.innerHTML = `<option value="all">${state.currentRole === "admin" ? "Tất cả khối" : "Khối Nhà nước (HĐND & UBND)"}</option>` +
+        allowedBlocks.map((bid) => `<option value="${bid}">${esc(BLOCK_MAP[bid].name)}</option>`).join("");
+      evFilterBlock.value = (prevB === "all" || allowedBlocks.includes(prevB)) ? prevB : "all";
+    }
 
     const prevVal = select.value;
     select.innerHTML = `<option value="">-- Chọn cán bộ cần cập nhật minh chứng --</option>` +
@@ -805,7 +971,7 @@
     const blkFilter = document.getElementById("evFilterBlock").value;
     const stFilter = document.getElementById("evFilterState").value;
 
-    const list = state.officers
+    const list = allowedOfficers
       .filter((o) => o.evidence)
       .filter((o) => blkFilter === "all" || o.blockId === blkFilter)
       .filter((o) => stFilter === "all" || o.evidence.reviewState === stFilter)
@@ -907,20 +1073,23 @@
   // ---------- VIEW 4: FOCAL POINTS ----------
   function renderFocalPoints() {
     const grid = document.getElementById("focalGrid");
-    grid.innerHTML = BLOCKS.map((blk) => {
-      const fp = state.focalPoints[blk.id];
-      const members = state.officers.filter((o) => o.blockId === blk.id);
+    const roleOrder = ["admin", "dang", "mttq", "nhanuoc"];
+    grid.innerHTML = roleOrder.map((roleId) => {
+      const scope = ROLE_SCOPES[roleId];
+      const fp = state.focalPoints[roleId] || INITIAL_FOCAL_POINTS[roleId];
+      const members = state.officers.filter((o) => scope.blocks.includes(o.blockId));
       const approved = members.filter((o) => getOfficerStatus(o) === "approved").length;
       const pending = members.filter((o) => getOfficerStatus(o) === "pending").length;
+      const canEdit = state.currentRole === "admin";
 
       return `
-        <div class="focal-card" style="--block-color:${blk.color};--block-soft:${blk.soft};">
+        <div class="focal-card" style="--block-color:${scope.color};--block-soft:${scope.soft};">
           <div class="focal-card-header">
             <div>
-              <h3>${esc(blk.name)} — ${esc(blk.batch)}</h3>
-              <div style="font-size:12px;color:#475569;">${esc(blk.startDate)} → ${esc(blk.deadline)} (${esc(blk.durationText)})</div>
+              <h3>${esc(scope.label)}</h3>
+              <div style="font-size:12px;color:#475569;">Phạm vi: ${scope.blocks.map((b) => BLOCK_MAP[b].name).join(" + ")} (${members.length} cán bộ)</div>
             </div>
-            <span class="badge badge-${blk.id}">${approved}/${members.length} đạt</span>
+            <span class="badge" style="background:${scope.soft};color:${scope.color};border:1px solid ${scope.color}33;">${approved}/${members.length} đạt</span>
           </div>
           <div class="focal-card-body">
             <div class="focal-person">
@@ -931,20 +1100,20 @@
               </div>
             </div>
             <div class="focal-details">
-              <div><span class="k">Số CCCD</span><span class="v mono">${esc(fp.cccd)}</span></div>
-              <div><span class="k">Điện thoại liên hệ</span><span class="v mono">${esc(fp.phone)}</span></div>
-              <div style="grid-column:span 2;"><span class="k">Phân công nhiệm vụ đầu mối</span><span class="v">${esc(fp.task)}</span></div>
+              <div><span class="k">Số CCCD</span><span class="v mono">${esc(fp.cccd || "Chưa cập nhật")}</span></div>
+              <div><span class="k">Điện thoại liên hệ</span><span class="v mono">${esc(fp.phone || "Chưa cập nhật")}</span></div>
+              <div style="grid-column:span 2;"><span class="k">Phân công nhiệm vụ</span><span class="v">${esc(fp.task || "")}</span></div>
             </div>
             <div class="focal-tech">
-              <span><strong>Đầu mối kỹ thuật CNTT:</strong> ${esc(fp.techName || "Chưa cập nhật")}</span>
+              <span><strong>Hỗ trợ kỹ thuật CNTT:</strong> ${esc(fp.techName || "Chưa cập nhật")}</span>
               <span class="mono">${esc(fp.techPhone || "")}</span>
             </div>
           </div>
           <div class="focal-card-footer">
             <span style="font-size:12px;color:#64748b;">Hồ sơ chờ duyệt: <strong>${pending}</strong></span>
             <div class="actions-group">
-              <button class="btn btn-outline btn-xs" data-edit-focal="${blk.id}">Chỉnh sửa</button>
-              <button class="btn btn-primary btn-xs" data-switch-role="${blk.id}">Vào quyền đầu mối</button>
+              ${canEdit ? `<button class="btn btn-outline btn-xs" data-edit-focal="${roleId}">Chỉnh sửa / Đổi PIN</button>` : ""}
+              <button class="btn btn-primary btn-xs" data-open-auth="${roleId}">Đăng nhập vai trò này</button>
             </div>
           </div>
         </div>
@@ -1002,9 +1171,8 @@
     } else {
       document.getElementById("officerModalTitle").textContent = "Thêm cán bộ mới";
       document.getElementById("offId").value = "";
-      if (state.currentRole !== "admin") {
-        document.getElementById("offBlock").value = state.currentRole;
-      }
+      const allowed = getVisibleBlockIds();
+      if (allowed.length) document.getElementById("offBlock").value = allowed[0];
     }
     openModal("officerModal");
   }
@@ -1012,8 +1180,8 @@
   function openFocalModal(blockId) {
     const fp = state.focalPoints[blockId];
     if (!fp) return;
-    const blk = BLOCK_MAP[blockId];
-    document.getElementById("focalModalTitle").textContent = `Cập nhật đầu mối — ${blk.name}`;
+    const scope = ROLE_SCOPES[blockId];
+    document.getElementById("focalModalTitle").textContent = `Cập nhật thông tin — ${scope ? scope.label : blockId}`;
     document.getElementById("focBlockId").value = blockId;
     document.getElementById("focName").value = fp.name;
     document.getElementById("focCccd").value = fp.cccd;
@@ -1023,6 +1191,7 @@
     document.getElementById("focTask").value = fp.task || "";
     document.getElementById("focTechName").value = fp.techName || "";
     document.getElementById("focTechPhone").value = fp.techPhone || "";
+    document.getElementById("focPin").value = fp.pin || (scope && scope.defaultPin) || "";
     openModal("focalModal");
   }
 
@@ -1147,6 +1316,11 @@
   }
 
   function exportProgressCsv() {
+    if (!state.currentRole) {
+      showToast("Vui lòng đăng nhập đầu mối / Admin để xuất danh sách cán bộ.", "error");
+      openAuthModal("dang");
+      return;
+    }
     const headers = [
       "Mã CB", "Họ và tên", "Khối", "Đợt", "Vai trò", "Chức vụ", "SĐT",
       "Xác thực VNeID", "Video chung (/11)", "Video riêng (/15)",
@@ -1154,7 +1328,7 @@
       "Công nhận chạy thử", "Trạng thái", "Đầu mối gửi", "Ghi chú / Lý do"
     ];
     const rows = [headers];
-    state.officers.forEach((o) => {
+    getVisibleOfficers().forEach((o) => {
       const blk = BLOCK_MAP[o.blockId];
       const st = getStatusMeta(getOfficerStatus(o));
       const ev = o.evidence;
@@ -1179,9 +1353,10 @@
   function exportFocalCsv() {
     const headers = ["Khối", "Đợt", "Họ và tên đầu mối", "Số CCCD", "Chức vụ", "Cơ quan công tác", "SĐT liên hệ", "Phân công nhiệm vụ", "Đầu mối kỹ thuật CNTT", "SĐT kỹ thuật"];
     const rows = [headers];
-    BLOCKS.forEach((blk) => {
-      const fp = state.focalPoints[blk.id];
-      rows.push([blk.name, blk.batch, fp.name, `'${fp.cccd}`, fp.position, fp.org, `'${fp.phone}`, fp.task, fp.techName, `'${fp.techPhone}`]);
+    ["admin", "dang", "mttq", "nhanuoc"].forEach((roleId) => {
+      const scope = ROLE_SCOPES[roleId];
+      const fp = state.focalPoints[roleId] || INITIAL_FOCAL_POINTS[roleId];
+      rows.push([scope.label, scope.blocks.map((b) => BLOCK_MAP[b].name).join(" + "), fp.name, `'${fp.cccd}`, fp.position, fp.org, `'${fp.phone}`, fp.task, fp.techName, `'${fp.techPhone}`]);
     });
     downloadCsv(`Danh_sach_dau_moi_KH129_${new Date().toISOString().slice(0, 10)}.csv`, rows);
     showToast("Đã xuất danh sách cán bộ đầu mối 04 khối (CSV).", "success");
@@ -1240,18 +1415,32 @@
     document.getElementById("sidebarClose").addEventListener("click", closeSidebar);
     document.getElementById("sidebarBackdrop").addEventListener("click", closeSidebar);
 
-    // Role switcher
-    document.getElementById("roleSwitcher").addEventListener("change", (e) => {
-      state.currentRole = e.target.value;
-      renderAll();
-      if (state.currentRole === "admin") {
-        showToast("Đã chuyển sang chế độ Ban Chỉ Đạo / Quản trị chung.");
-      } else {
-        showToast(`Đã chuyển sang quyền Đầu mối ${BLOCK_MAP[state.currentRole].name}.`);
+    // Auth Modal & Logout
+    document.getElementById("btnOpenAuthModal").addEventListener("click", () => openAuthModal(state.currentRole || "dang"));
+    document.getElementById("btnLogout").addEventListener("click", logoutRole);
+    document.getElementById("authForm").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const roleId = document.getElementById("authRoleSelect").value;
+      const pin = document.getElementById("authPinInput").value.trim();
+      const err = document.getElementById("authErrorMsg");
+      const expected = getRolePin(roleId);
+      if (pin !== expected) {
+        err.textContent = "Mã PIN không chính xác. Vui lòng kiểm tra lại.";
+        err.hidden = false;
+        return;
       }
+      state.currentRole = roleId;
+      sessionStorage.setItem(AUTH_SESSION_KEY, roleId);
+      closeModal("authModal");
+      renderAll();
+      const fp = state.focalPoints[roleId] || {};
+      showToast(`Xin chào ${fp.name || ROLE_SCOPES[roleId].shortLabel} — đã mở quyền ${ROLE_SCOPES[roleId].label}.`, "success");
     });
 
-    document.getElementById("btnQuickUploadBanner").addEventListener("click", () => switchView("evidence"));
+    document.getElementById("btnQuickUploadBanner").addEventListener("click", () => {
+      if (!state.currentRole) { openAuthModal("dang"); return; }
+      switchView("evidence");
+    });
     document.getElementById("btnExportReport").addEventListener("click", exportProgressCsv);
     document.getElementById("btnExportFocal").addEventListener("click", exportFocalCsv);
     document.getElementById("btnPrint").addEventListener("click", () => window.print());
@@ -1323,11 +1512,12 @@
         task: document.getElementById("focTask").value.trim(),
         techName: document.getElementById("focTechName").value.trim(),
         techPhone: document.getElementById("focTechPhone").value.trim(),
+        pin: document.getElementById("focPin").value.trim() || getRolePin(blockId),
       };
       saveState();
       closeModal("focalModal");
       renderAll();
-      showToast(`Đã cập nhật thông tin đầu mối ${BLOCK_MAP[blockId].name}.`, "success");
+      showToast(`Đã cập nhật thông tin ${ROLE_SCOPES[blockId].label}.`, "success");
       if (state.apiUrl) {
         apiPost({ action: "saveFocal", focalPoint: state.focalPoints[blockId] });
       }
@@ -1366,7 +1556,7 @@
         showToast("Vui lòng chọn cán bộ.", "error");
         return;
       }
-      if (state.currentRole !== "admin" && o.blockId !== state.currentRole) {
+      if (!canManageOfficer(o)) {
         showToast("Bạn chỉ có quyền cập nhật minh chứng cho cán bộ thuộc khối mình phụ trách.", "error");
         return;
       }
@@ -1557,13 +1747,9 @@
         return;
       }
 
-      const switchRoleBtn = e.target.closest("[data-switch-role]");
-      if (switchRoleBtn) {
-        state.currentRole = switchRoleBtn.dataset.switchRole;
-        document.getElementById("roleSwitcher").value = state.currentRole;
-        renderAll();
-        switchView("evidence");
-        showToast(`Đang thao tác dưới quyền Đầu mối ${BLOCK_MAP[state.currentRole].name}.`);
+      const openAuthBtn = e.target.closest("[data-open-auth]");
+      if (openAuthBtn) {
+        openAuthModal(openAuthBtn.dataset.openAuth);
         return;
       }
     });

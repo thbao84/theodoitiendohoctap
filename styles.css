@@ -380,6 +380,41 @@ a:hover {
   color: #0f172a;
 }
 
+.locked-panel {
+  background: var(--bg-surface);
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-md);
+  padding: 40px 24px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.locked-panel-icon {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: #fef2f2;
+  color: #b91c1c;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.locked-panel h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+.locked-panel p {
+  margin: 0;
+  max-width: 520px;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
 .sidebar-backdrop {
   display: none;
   position: fixed;

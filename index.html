@@ -102,15 +102,10 @@
             <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
             <span class="hide-sm">Làm mới</span>
           </button>
-          <div class="role-switcher-wrap">
-            <label for="roleSwitcher" class="role-label">Vai trò đang xem:</label>
-            <select id="roleSwitcher" class="role-select" aria-label="Chọn vai trò người dùng">
-              <option value="admin">Ban Chỉ Đạo / Quản trị chung</option>
-              <option value="dang">Đầu mối Khối Đảng (Đợt 3)</option>
-              <option value="hdnd">Đầu mối Khối HĐND (Đợt 1)</option>
-              <option value="ubnd">Đầu mối Khối UBND (Đợt 4c)</option>
-              <option value="mttq">Đầu mối Khối UBMTTQVN (Đợt 2)</option>
-            </select>
+          <div class="role-switcher-wrap" id="authStatusWrap">
+            <span class="role-label" id="authUserLabel">Chưa đăng nhập</span>
+            <button class="btn btn-primary btn-xs" id="btnOpenAuthModal" type="button">Đăng nhập đầu mối / Admin</button>
+            <button class="btn btn-outline btn-xs" id="btnLogout" type="button" hidden>Đăng xuất</button>
           </div>
           <button class="btn btn-outline btn-sm" id="btnExportReport" title="Xuất báo cáo tiến độ CSV">
             <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
@@ -626,6 +621,11 @@
           <label for="focTechPhone">SĐT đầu mối kỹ thuật</label>
           <input type="text" id="focTechPhone" class="mono" />
         </div>
+        <div class="form-group col-span-2">
+          <label for="focPin">Mã PIN đăng nhập đầu mối / Admin <span class="req">*</span></label>
+          <input type="text" id="focPin" class="mono" required minlength="4" placeholder="Tối thiểu 4 ký tự (VD: 1111)" />
+          <small class="form-hint">Dùng để khóa quyền: chỉ cán bộ đầu mối có mã PIN mới xem được danh sách cán bộ thuộc khối mình.</small>
+        </div>
         <div class="modal-footer col-span-2">
           <button type="button" class="btn btn-outline" data-close-modal="focalModal">Hủy</button>
           <button type="submit" class="btn btn-primary">Lưu đầu mối</button>
@@ -698,6 +698,42 @@
           </button>
         </div>
       </div>
+    </div>
+  </div>
+
+  <!-- Modal: Role + PIN Login -->
+  <div class="modal" id="authModal" aria-hidden="true" role="dialog" aria-labelledby="authModalTitle">
+    <div class="modal-backdrop" data-close-modal="authModal"></div>
+    <div class="modal-panel" style="max-width:460px;">
+      <div class="modal-header">
+        <h3 class="modal-title" id="authModalTitle">Đăng nhập Đầu mối / Admin</h3>
+        <button class="icon-btn" data-close-modal="authModal" aria-label="Đóng">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <form id="authForm" class="modal-body" style="display:flex;flex-direction:column;gap:14px;">
+        <p style="margin:0;font-size:13px;color:#475569;">
+          Chỉ <strong>cán bộ đầu mối</strong> hoặc <strong>Admin chung</strong> mới được xem danh sách cán bộ và cập nhật minh chứng của khối mình phụ trách.
+        </p>
+        <div class="form-group">
+          <label for="authRoleSelect">Chọn vai trò / đầu mối <span class="req">*</span></label>
+          <select id="authRoleSelect" required>
+            <option value="dang">Khối Đảng — Đ/c Nguyễn Mai Linh</option>
+            <option value="mttq">Khối Mặt trận (UBMTTQVN) — Đ/c Dư Quang Tài</option>
+            <option value="nhanuoc">Khối Nhà nước (HĐND &amp; UBND) — Đ/c Hoàng Đình Thắng</option>
+            <option value="admin">Admin chung (Toàn đơn vị) — Đ/c Trần Hoài Bảo</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="authPinInput">Mã PIN truy cập <span class="req">*</span></label>
+          <input type="password" id="authPinInput" class="mono" required placeholder="Nhập mã PIN..." autocomplete="current-password" />
+          <small class="form-hint" id="authErrorMsg" style="color:#be123c;font-weight:600;" hidden></small>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline" data-close-modal="authModal">Đóng</button>
+          <button type="submit" class="btn btn-primary">Xác nhận đăng nhập</button>
+        </div>
+      </form>
     </div>
   </div>
 
